@@ -4931,7 +4931,10 @@ function buildRoomOf(st){
   if(!st || !st.build) return null;
   return st.build.kind === 'room' ? st.rooms.find(r => r.id === st.build.room_id) : st.rooms.find(r => r.type === 'box_office');
 }
-const tagPos = r => `left:${(r.x + r.w / 2) / cpGrid.cols * 100}%;top:${(r.y + r.h / 2) / cpGrid.rows * 100}%`;
+// centre d'une pièce, ou case du milieu d'un couloir (un couloir en L n'a pas de case en son centre)
+const tagPos = r => { const c = r.cells && r.cells.length ? r.cells[r.cells.length >> 1] : null;
+  const x = c ? c[0] + .5 : r.x + r.w / 2, y = c ? c[1] + .5 : r.y + r.h / 2;
+  return `left:${x / cpGrid.cols * 100}%;top:${y / cpGrid.rows * 100}%`; };
 function renderPlanTags(prev){
   const st = cine.st, r = buildRoomOf(st), box = $('#cpTags');
   box.querySelectorAll('.cp-tag, .cp-film').forEach(el => el.remove());
@@ -5120,7 +5123,18 @@ const CINE_BASE = [                                         // base identique po
   {id:-1, type:'box_office', x:19, y:32, w:8, h:7,  built:true, doors:[{side:'w', at:3, len:3}]},
 ];
 let cpGrid = {cols:40, rows:40}, cpRooms = CINE_BASE, cpSig = '', cpBuild = null;
-let cpSpots = [];                     // éléments de décor du dernier dessin : {kind, x, y, w, h, room, color} (pixels de dessin)   // cpBuild : chantier en cours {kind, room_id}
+let cpSpots = [];                     // éléments de décor du dernier dessin : {kind, x, y, w, h, room, color} (pixels de dessin)
+// Occupation des cases : "x,y" → pièce (rectangle, ou cases d'un couloir) ; sert au dessin des couloirs et aux règles de pose
+let cpOcc = new Map();
+function cpBuildOcc(){
+  cpOcc = new Map();
+  for(const r of cpRooms){
+    if(r.cells) for(const [x, y] of r.cells) cpOcc.set(x + ',' + y, r);
+    else for(let y = r.y; y < r.y + r.h; y++) for(let x = r.x; x < r.x + r.w; x++) cpOcc.set(x + ',' + y, r);
+  }
+}
+cpBuildOcc();
+const cellOwner = (x, y) => cpOcc.get(x + ',' + y);   // cpBuild : chantier en cours {kind, room_id}
 const CPX = {T:16, WH:32, CAP:4, FRONT:6, MIN:1, MAX:5};   // pixels par case, hauteur du mur du fond, épaisseurs, zoom
 CPX.W = cpGrid.cols * CPX.T;
 CPX.H = cpGrid.rows * CPX.T;
@@ -5444,10 +5458,21 @@ function cpRender(cv){
       }
     },
     arcade(z, r){                                                         // moquette néon, enseigne, machines (cases de l'état)
-      const {F, Wl, P} = z, rnd = cpRng(13 + r.id * 3);
+      const {F, Wl, P} = z;
+      // moquette d'arcade : un motif de 16 × 16 px, symétrique, calé sur la grille (losange, croix, points), répété
+      g.save(); g.beginPath(); g.rect(F.x, F.y, F.w, F.h); g.clip();
       R(F.x, F.y, F.w, F.h, '#22142f');
-      for(let k = 0; k < F.w * F.h / 36; k++)
-        R(F.x + Math.floor(rnd() * (F.w - 2)), F.y + Math.floor(rnd() * F.h), 2, 1, ['#2de2e6', '#ff3cac', '#f6d04a', '#7b5cff'][k % 4]);
+      for(let yy = P.y; yy < P.y + P.h; yy += T) for(let xx = P.x; xx < P.x + P.w; xx += T){
+        for(let k = 0; k < 7; k++){
+          R(xx + 8 + k, yy + 1 + k, 1, 1, '#4a2a7a'); R(xx + 15 - k, yy + 8 + k, 1, 1, '#4a2a7a');
+          R(xx + 8 - k, yy + 15 - k, 1, 1, '#4a2a7a'); R(xx + 1 + k, yy + 8 - k, 1, 1, '#4a2a7a');
+        }
+        R(xx + 7, yy + 7, 2, 2, '#2de2e6'); R(xx + 7, yy + 5, 2, 1, '#2de2e6'); R(xx + 7, yy + 10, 2, 1, '#2de2e6');
+        R(xx + 5, yy + 7, 1, 2, '#2de2e6'); R(xx + 10, yy + 7, 1, 2, '#2de2e6');
+        R(xx, yy, 1, 1, '#ff3cac'); R(xx + 4, yy + 4, 1, 1, '#f6d04a'); R(xx + 11, yy + 4, 1, 1, '#f6d04a');
+        R(xx + 4, yy + 11, 1, 1, '#f6d04a'); R(xx + 11, yy + 11, 1, 1, '#f6d04a');
+      }
+      g.restore();
       R(Wl.x, Wl.y + 3, Wl.w, 13, '#2b1840');
       for(let x = Wl.x + 2; x < Wl.x + Wl.w; x += 5) R(x, Wl.y + 9, 1, 1, '#4a2a6a');
       neon('ARCADE', Wl.x + (Wl.w >> 1), Wl.y + 6, cpTextW('ARCADE', 2) <= Wl.w - 14 ? 2 : 1, '#ff5ce1', '#b31fd6');
@@ -5487,14 +5512,6 @@ function cpRender(cv){
       if(cw > 40) tickets(F.x + cw - 8, cy + 4);
       if(F.h >= 34){ popcornMachine(F.x + 3, F.y + F.h - 2); if(F.w >= 44) fridge(F.x + F.w - 15, F.y + F.h - 2); }
     },
-    corridor(z, r){                                                       // tapis dans la longueur, appliques, affiches, plantes
-      const {F, Wl} = z;
-      if(r.h >= r.w) runner(F.x + (F.w >> 1) - 6, F.y, 12, F.h);
-      else{ const y = F.y + (F.h >> 1) - 5; R(F.x, y, F.w, 10, CPC.carpet); R(F.x, y, F.w, 1, CPC.carpetGold); R(F.x, y + 9, F.w, 1, CPC.carpetGold); }
-      poster(Wl.x + 4, Wl.y + 6, 12, 20, [['#2f6b4f', '#163626', '#f7e08a', '#0a1d14'], ['#2a3f78', '#162248', '#ffd36b', '#0b1230'], ['#7a2f5c', '#3a1430', '#ffb25c', '#1d0a18']][r.id % 3]);
-      if(Wl.w >= 40) sconce(Wl.x + Wl.w - 12, Wl.y + 8);
-      if(F.h >= 30){ plant(F.x + 1, F.y + F.h - 1); plant(F.x + F.w - 9, F.y + F.h - 1); }
-    },
   };
   const MAT = {                                                            // paillasson d'une porte de façade (hall : « ENTRÉE »)
     hall(x, y, w){
@@ -5504,28 +5521,118 @@ function cpRender(cv){
     },
   };
 
-  // --- Une pièce : tout est dessiné dans son rectangle de cases (clip), du fond vers l'avant
+  // --- Couloirs (K2) : cases libres reliées, murs bas (simple bordure), sol au choix. Chaque couloir est dessiné case par
+  //     case et découpé à ses propres cases : il ne déborde jamais sur une pièce voisine. Entre deux couloirs, pas de mur
+  //     (le sol de chacun s'arrête à sa case) ; vers une pièce, ouverture seulement là où la pièce a sa porte.
+  const doorCellsCache = new Map();
+  function doorCells(o){                                                  // cases extérieures devant les portes d'une pièce
+    if(doorCellsCache.has(o)) return doorCellsCache.get(o);
+    const s = new Set();
+    for(const d of o.doors || []){
+      if(d.at === undefined) continue;                                    // porte notée sur un couloir ({x, y}) : pas une pièce
+      for(let k = 0; k < d.len; k++){
+        if(d.side === 'n') s.add((o.x + d.at + k) + ',' + (o.y - 1));
+        if(d.side === 's') s.add((o.x + d.at + k) + ',' + (o.y + o.h));
+        if(d.side === 'w') s.add((o.x - 1) + ',' + (o.y + d.at + k));
+        if(d.side === 'e') s.add((o.x + o.w) + ',' + (o.y + d.at + k));
+      }
+    }
+    doorCellsCache.set(o, s);
+    return s;
+  }
+  function floorFill(kind, x, y, w, h, seed){                             // sols au choix des couloirs (alignés sur la grille)
+    if(kind === 'carpet'){
+      R(x, y, w, h, CPC.carpet);
+      for(let yy = y - y % T; yy < y + h; yy += T) for(let xx = x - x % T; xx < x + w; xx += T){
+        R(xx, yy, T, 1, CPC.carpetLo); R(xx, yy, 1, T, CPC.carpetLo);
+        for(let k = 0; k < 3; k++){ R(xx + 8 - k, yy + 5 + k, 1, 1, CPC.carpetGold); R(xx + 8 + k, yy + 5 + k, 1, 1, CPC.carpetGold);
+                                    R(xx + 8 - k, yy + 11 - k, 1, 1, CPC.carpetGold); R(xx + 8 + k, yy + 11 - k, 1, 1, CPC.carpetGold); }
+      }
+    }else if(kind === 'tiles'){
+      for(let yy = y - y % 8; yy < y + h; yy += 8) for(let xx = x - x % 8; xx < x + w; xx += 8)
+        R(xx, yy, 8, 8, ((xx >> 3) + (yy >> 3)) % 2 ? '#e8dcc6' : '#7a2a33');
+    }else if(kind === 'marble'){
+      const rnd = cpRng(seed);
+      R(x, y, w, h, '#e6e1d8');
+      for(let yy = y - y % T; yy < y + h; yy += T) for(let xx = x - x % T; xx < x + w; xx += T){
+        R(xx, yy, T, 1, '#d2cabd'); R(xx, yy, 1, T, '#d2cabd');
+        let vx = xx + 2 + Math.floor(rnd() * 10), vy = yy + 2;
+        for(let s = 0; s < 10; s++){ R(vx, vy, 1, 1, '#bdb3a4'); vx += rnd() < .5 ? 1 : 0; vy += 1; if(vx >= xx + T - 1) break; }
+      }
+    }else parquet(x, y, w, h, seed);
+  }
+  function drawCorridor(r){
+    const cells = r.cells || [], site = r.built === false;
+    if(!cells.length) return;
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for(const [x, y] of cells){ x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    g.save(); g.beginPath();
+    for(const [x, y] of cells) g.rect(x * T, y * T, T, T);
+    g.clip();
+    const X = x0 * T, Y = y0 * T, W = (x1 - x0 + 1) * T, H = (y1 - y0 + 1) * T;
+    if(site){                                                             // chantier : béton à joints et grains
+      R(X, Y, W, H, '#5d5249');
+      const rnd = cpRng(91 + r.id * 7);
+      for(let k = 0; k < W * H / 28; k++) R(X + Math.floor(rnd() * W), Y + Math.floor(rnd() * H), 1, 1, rnd() < .5 ? '#6e6258' : '#4f453d');
+    }else floorFill(r.floor || 'parquet', X, Y, W, H, 23 + r.id * 31);
+    // bords : mur bas (dessus + ombre portée) là où le couloir ne continue pas et où il n'y a pas de porte
+    const edge = (x, y, nx, ny) => {
+      const o = cellOwner(nx, ny);
+      if(o && o.type === 'corridor') return 'open';                       // autre couloir : le sol continue
+      if(o && doorCells(o).has(x + ',' + y)) return 'door';               // porte de la pièce voisine
+      return 'wall';
+    };
+    for(const [x, y] of cells){
+      const px = x * T, py = y * T;
+      const n = edge(x, y, x, y - 1), s = edge(x, y, x, y + 1), w = edge(x, y, x - 1, y), e = edge(x, y, x + 1, y);
+      if(site){
+        if(n === 'wall') R(px, py + 1, T, 2, '#f2c230'); if(s === 'wall') R(px, py + T - 3, T, 2, '#f2c230');
+        if(w === 'wall') R(px + 1, py, 2, T, '#f2c230'); if(e === 'wall') R(px + T - 3, py, 2, T, '#f2c230');
+        for(let k = 0; k < T; k += 8){
+          if(n === 'wall') R(px + k + 4, py + 1, 4, 2, '#2a1a10'); if(s === 'wall') R(px + k + 4, py + T - 3, 4, 2, '#2a1a10');
+          if(w === 'wall') R(px + 1, py + k + 4, 2, 4, '#2a1a10'); if(e === 'wall') R(px + T - 3, py + k + 4, 2, 4, '#2a1a10');
+        }
+        continue;
+      }
+      if(n === 'wall'){ shade(px, py + 3, T, 2, .22); R(px, py, T, 3, CPC.cap); R(px, py, T, 1, CPC.capHi); }
+      if(w === 'wall'){ shade(px + 3, py, 1, T, .14); R(px, py, 3, T, CPC.cap); R(px, py, 1, T, CPC.capHi); }
+      if(e === 'wall'){ R(px + T - 3, py, 3, T, CPC.cap); R(px + T - 3, py, 1, T, CPC.capHi); }
+      if(s === 'wall'){ R(px, py + T - 3, T, 3, CPC.cap); R(px, py + T - 3, T, 1, CPC.capHi); R(px, py + T - 1, T, 1, CPC.frontLo); }
+      // seuil doré discret devant une porte
+      if(n === 'door') R(px + 1, py, T - 2, 1, CPC.goldLo); if(s === 'door') R(px + 1, py + T - 1, T - 2, 1, CPC.goldLo);
+      if(w === 'door') R(px, py + 1, 1, T - 2, CPC.goldLo); if(e === 'door') R(px + T - 1, py + 1, 1, T - 2, CPC.goldLo);
+    }
+    if(site){ const [cx, cy] = cells[cells.length >> 1]; cone(cx * T + 8, cy * T + 13); }
+    g.restore();
+  }
+  // Porte dans un mur du fond (porte au nord) : encadrement doré et ouverture sombre ; le sol de la pièce ne traverse pas
+  function doorway(x, w, Wl){
+    const top = Wl.y + 3, bot = Wl.y + WH;
+    R(x + 2, top + 2, w - 4, bot - top - 2, '#140a10');
+    R(x + 2, bot - 7, w - 4, 7, '#22121a');                               // un peu de lumière au pied (la pièce derrière)
+    R(x, top, 2, bot - top, CPC.goldLo); R(x + w - 2, top, 2, bot - top, CPC.goldLo);
+    R(x, top, w, 2, CPC.gold); R(x, top, w, 1, CPC.goldHi);
+    R(x + 2, bot - 1, w - 4, 1, CPC.goldLo);
+  }
+
+  // --- Une pièce : tout est dessiné dans son rectangle de cases (clip), du fond vers l'avant.
+  //     Ordre (profondeur) : sol · mur du fond · portes du mur du fond · ombres · mobilier · dessus des murs et façade.
+  //     Rien ne recoupe le mobilier après coup, et le dessin d'une pièce ne sort jamais de ses cases.
   function drawRoom(r, i){
     const z = cpZones(r), {P, F, Wl, doors} = z;
     g.save();
     g.beginPath(); g.rect(P.x, P.y, P.w, P.h); g.clip();
-    parquet(P.x, P.y, P.w, P.h, 17 + i * 101);                               // le sol passe sous les murs et par les portes
+    parquet(P.x, P.y, P.w, P.h, 17 + (r.x * 41 + r.y * 7) * 101);            // le sol passe sous les murs ; graine = position de la pièce
     backWall(Wl);
+    for(const [a, b] of doors.n) doorway(P.x + a, b - a, Wl);              // porte discrète dans le mur du fond
     shade(F.x, F.y, F.w, 2, .28); shade(F.x, F.y + 2, F.w, 2, .16); shade(F.x, F.y + 4, F.w, 3, .07);   // pied du mur du fond
     for(const [a, b] of pieces(F.y - P.y, F.y + F.h - P.y, doors.w)) shade(F.x, P.y + a, 2, b - a, .12);
     for(const [a, b] of pieces(F.y - P.y, F.y + F.h - P.y, doors.e)) shade(F.x + F.w - 2, P.y + a, 2, b - a, .08);
     curRoom = r;
     wallDoors = doors.n.map(([a, b]) => [P.x + a, P.x + b]);
     (DECOR[r.type] || (() => {}))(z, r);
-    for(const [a, b] of doors.n){
-      g.save(); g.beginPath(); g.rect(P.x + a, P.y, b - a, F.y - P.y); g.clip();
-      parquet(P.x, P.y, P.w, P.h, 17 + i * 101);
-      g.restore();
-      shade(P.x + a, F.y - 4, b - a, 4, .18);
-      R(P.x + a - 2, P.y + CAP, 2, F.y - P.y - CAP, CPC.goldLo); R(P.x + b, P.y + CAP, 2, F.y - P.y - CAP, CPC.goldLo);
-    }
-    // dessus du mur du fond (et ouvertures au nord : le sol continue jusqu'au bord)
-    for(const [a, b] of pieces(0, P.w, doors.n)) cap(P.x + a, P.y, b - a, CAP);
+    // dessus du mur du fond (continu : la porte du nord est une ouverture dans le mur, pas un trou dans le plan)
+    cap(P.x, P.y, P.w, CAP);
     // murs de côté : épaisseur sur toute la hauteur, sauf les portes
     const sideEnd = P.h - FRONT;
     for(const [a, b] of pieces(0, sideEnd, doors.w)) cap(P.x, P.y + a, CAP, b - a);
@@ -5534,6 +5641,7 @@ function cpRender(cv){
     for(const [a, b] of doors.e){ R(P.x + P.w - CAP, P.y + a - 3, CAP, 3, CPC.goldLo); R(P.x + P.w - CAP, P.y + b, CAP, 3, CPC.goldLo); }
     // façade : dessus + face avant, sauf les portes ; paillasson dans l'embrasure
     for(const [a, b] of pieces(0, P.w, doors.s)){ cap(P.x + a, P.y + P.h - FRONT - CAP, b - a, CAP); frontFace(P.x + a, P.y + P.h - FRONT, b - a); }
+    for(const [a, b] of doors.s){ R(P.x + a, P.y + P.h - FRONT - CAP, 2, FRONT + CAP, CPC.goldLo); R(P.x + b - 2, P.y + P.h - FRONT - CAP, 2, FRONT + CAP, CPC.goldLo); }
     for(const [a, b] of doors.s) if(MAT[r.type]) MAT[r.type](P.x + a, P.y + P.h - 14, b - a);
     g.restore();
   }
@@ -5616,19 +5724,21 @@ function cpRender(cv){
     cone(F.x + F.w - 14, F.y + F.h - 5);
     g.restore();
   }
-  cpRooms.forEach((r, i) => r.built === false ? drawSite(r) : drawRoom(r, i));
+  cpRooms.forEach((r, i) => r.type === 'corridor' ? drawCorridor(r) : r.built === false ? drawSite(r) : drawRoom(r, i));
   if(cpBuild && cpBuild.kind === 'box_office'){ const bo = cpRooms.find(r => r.type === 'box_office'); if(bo) siteOver(bo); }
   cpBuildFx();                                              // ambiance du décor (néons, appliques, faisceaux)
 }
 // État du serveur → plan (redessiné seulement si les pièces ou la grille changent)
 function cinePlanSet(st){
   const rooms = st.rooms.map(r => ({id:r.id, type:r.type, size:r.size, x:r.x, y:r.y, w:r.w, h:r.h, built:r.built, doors:r.doors || [],
-    film: r.film ? {id:r.film.id} : null, machines:(r.machines || []).map(m => ({id:m.id, x:m.x, y:m.y}))}));
+    film: r.film ? {id:r.film.id} : null, machines:(r.machines || []).map(m => ({id:m.id, x:m.x, y:m.y})),
+    cells: r.cells || null, floor: r.floor || null}));
   const build = st.build ? {kind:st.build.kind, room_id:st.build.room_id} : null;
   const sig = JSON.stringify([st.grid, rooms, build]);
   if(sig === cpSig) return;
   const first = !cpSig;
   cpSig = sig; cpRooms = rooms; cpBuild = build; cpGrid = {cols:+st.grid.cols, rows:+st.grid.rows};
+  cpBuildOcc();
   $('#cinePlan').setAttribute('aria-label', `Plan du cinéma : ${rooms.length} pièces. Glisse pour te déplacer, pince pour zoomer.`);
   if(!cpv.ready) return;                                    // dessiné à la 1re mise en page
   cpRender(cpCanvas); cpScale();
@@ -5732,27 +5842,39 @@ let cineBuildMode = false;            // 🔨 activé : emplacements possibles e
 let ghost = null;                     // {type, size, rot, side, wall, along, cell} : aperçu en cours
 let buildCell = null;                 // case touchée qui a ouvert le menu {x, y}
 
-// Porte possible entre une nouvelle pièce n et une pièce o (copie de _cine_door) : {side, at, len, span} ou null
-function cineDoor(n, o){
-  if(n.x + n.w === o.x || o.x + o.w === n.x){
-    const lo = Math.max(n.y, o.y) + 2, hi = Math.min(n.y + n.h, o.y + o.h) - 1, l = hi - lo;
-    if(l < 1) return null;
-    const len = Math.min(3, l), st = lo + Math.floor((l - len) / 2);
-    return {side: n.x + n.w === o.x ? 'e' : 'w', at: st - n.y, len, span:l};
-  }
-  if(n.y + n.h === o.y || o.y + o.h === n.y){
-    const lo = Math.max(n.x, o.x) + 1, hi = Math.min(n.x + n.w, o.x + o.w) - 1, l = hi - lo;
-    if(l < 2) return null;
-    const len = 2, st = lo + Math.floor((l - len) / 2);
-    return {side: n.y + n.h === o.y ? 's' : 'n', at: st - n.x, len, span:l};
-  }
-  return null;
+// Position de porte permise sur le mur « side » de la pièce o (copie de _cine_wall_ok) : pos = colonne (n/s) ou rangée (e/w)
+function wallOk(o, side, pos){
+  if(o.type === 'corridor') return true;                                  // couloir : murs bas, partout
+  if(side === 'n' || side === 's') return pos >= o.x + 1 && pos < o.x + o.w - 1 && !(side === 'n' && o.type === 'projection');
+  return pos >= o.y + 2 && pos < o.y + o.h - 1;
 }
-const cellTaken = (x, y) => cpRooms.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+// Porte entre une nouvelle pièce n {x, y, w, h, type} et une pièce construite o (copie de _cine_rect_door) :
+// {side, at, len, span} ou null. Murs dans l'ordre n, s, e, w ; plus longue suite de positions ; porte = min(3, suite), centrée.
+function cineDoor(n, o){
+  let best = null;
+  for(const sd of ['n', 's', 'e', 'w']){
+    const so = {n:'s', s:'n', e:'w', w:'e'}[sd], hor = sd === 'n' || sd === 's';
+    const lo = hor ? n.x + 1 : n.y + 2, hi = hor ? n.x + n.w - 1 : n.y + n.h - 1;
+    let run = 0, bl = 0, bs = 0;
+    for(let pos = lo; pos < hi; pos++){
+      const cx = sd === 'e' ? n.x + n.w : sd === 'w' ? n.x - 1 : pos, cy = sd === 'n' ? n.y - 1 : sd === 's' ? n.y + n.h : pos;
+      if(!(sd === 'n' && n.type === 'projection') && cellOwner(cx, cy) === o && wallOk(o, so, pos)){
+        run++; if(run > bl){ bl = run; bs = pos - run + 1; }
+      }else run = 0;
+    }
+    if(bl >= 1 && (!best || bl > best.span)){
+      const len = Math.min(3, bl), st = bs + Math.floor((bl - len) / 2);
+      best = {side:sd, at: st - (hor ? n.x : n.y), len, span:bl};
+    }
+  }
+  return best;
+}
+const cellTaken = (x, y) => cpOcc.has(x + ',' + y);
 // Vérification d'une place (mêmes refus que cine_build_room) : {ok, reason, message, door}
 function cineCheck(n){
   if(n.x < 0 || n.y < 0 || n.x + n.w > cpGrid.cols || n.y + n.h > cpGrid.rows) return {ok:false, reason:'out_of_grid', message:'La pièce sort du terrain.'};
-  if(cpRooms.some(r => n.x < r.x + r.w && r.x < n.x + n.w && n.y < r.y + r.h && r.y < n.y + n.h)) return {ok:false, reason:'overlap', message:'La place est déjà prise.'};
+  for(let y = n.y; y < n.y + n.h; y++) for(let x = n.x; x < n.x + n.w; x++)
+    if(cellTaken(x, y)) return {ok:false, reason:'overlap', message:'La place est déjà prise.'};
   let best = null, rank = -1;
   for(const o of [...cpRooms].filter(r => r.built !== false).sort((a, b) => a.id - b.id)){
     const d = cineDoor(n, o);
@@ -5760,28 +5882,33 @@ function cineCheck(n){
     const k = d.span * 10 + (o.type === 'corridor' || o.type === 'hall' ? 1 : 0);
     if(k > rank){ best = d; rank = k; }
   }
-  if(!best) return {ok:false, reason:'no_door', message:'La pièce doit toucher le bâtiment par un mur assez long pour une porte.'};
+  if(!best) return {ok:false, reason:'no_door', message:'La pièce doit toucher le bâtiment par un mur où une porte est possible.'};
   return {ok:true, door:best};
 }
-// Cases libres collées à une pièce construite : les emplacements possibles. Côté = où la nouvelle pièce s'étend.
+// Cases libres collées à une pièce construite (couloirs compris) : les emplacements possibles. Côté = où la pièce s'étend.
 function cineSpots(){
   const out = new Map();
-  for(const r of cpRooms) if(r.built !== false){
-    const add = (x, y, side) => { if(x >= 0 && y >= 0 && x < cpGrid.cols && y < cpGrid.rows && !cellTaken(x, y)){
-      const k = x + ',' + y; if(!out.has(k)) out.set(k, {x, y, sides:[]}); out.get(k).sides.push(side); } };
-    for(let y = r.y; y < r.y + r.h; y++){ add(r.x - 1, y, 'w'); add(r.x + r.w, y, 'e'); }
-    for(let x = r.x; x < r.x + r.w; x++){ add(x, r.y - 1, 'n'); add(x, r.y + r.h, 's'); }
+  for(const [k, r] of cpOcc){
+    if(r.built === false) continue;
+    const [x, y] = k.split(',').map(Number);
+    for(const [dx, dy, side] of [[-1, 0, 'w'], [1, 0, 'e'], [0, -1, 'n'], [0, 1, 's']]){
+      const nx = x + dx, ny = y + dy;
+      if(nx < 0 || ny < 0 || nx >= cpGrid.cols || ny >= cpGrid.rows || cellTaken(nx, ny)) continue;
+      const key = nx + ',' + ny;
+      if(!out.has(key)) out.set(key, {x:nx, y:ny, sides:[]});
+      if(!out.get(key).sides.includes(side)) out.get(key).sides.push(side);
+    }
   }
   return out;
 }
 const offerOf = (type, size) => cine && cine.st.offers.find(o => o.type === type && o.size === size);
 // Rectangle de l'aperçu : collé au mur (side, wall = 1re colonne/rangée hors du bâtiment), décalé de « along »
 function ghostRect(g){
-  const o = offerOf(g.type, g.size), w = g.rot ? o.h : o.w, h = g.rot ? o.w : o.h;
-  if(g.side === 'e') return {x:g.wall, y:g.along, w, h};
-  if(g.side === 'w') return {x:g.wall - w + 1, y:g.along, w, h};
-  if(g.side === 's') return {x:g.along, y:g.wall, w, h};
-  return {x:g.along, y:g.wall - h + 1, w, h};
+  const o = offerOf(g.type, g.size), w = g.rot ? o.h : o.w, h = g.rot ? o.w : o.h, type = g.type;
+  if(g.side === 'e') return {x:g.wall, y:g.along, w, h, type};
+  if(g.side === 'w') return {x:g.wall - w + 1, y:g.along, w, h, type};
+  if(g.side === 's') return {x:g.along, y:g.wall, w, h, type};
+  return {x:g.along, y:g.wall - h + 1, w, h, type};
 }
 const alongLen = g => { const r = ghostRect(g); return g.side === 'e' || g.side === 'w' ? r.h : r.w; };
 // Place la plus proche de « center » (le long du mur) qui soit valide ; sinon reste centré (rouge)
@@ -5898,7 +6025,7 @@ const ROOM_ROLE = {
   snacks:     () => 'Bonus de revenus pour tout le cinéma',
   corridor:   () => 'Relie et agrandit le bâtiment',
 };
-const BUILD_TYPES = ['projection', 'arcade', 'toilets', 'snacks', 'corridor'];
+const BUILD_TYPES = ['projection', 'arcade', 'toilets', 'snacks'];      // les couloirs se tracent (K4)
 const ROOM_FULL = {projection:'Salle de projection', arcade:'Salle d\'arcade', toilets:'Toilettes', snacks:'Boutique / snacks', corridor:'Couloir'};
 const buildSheet = $('#cineBuildSheet');
 let buildType = null;
@@ -6027,7 +6154,7 @@ function cpReveal(r){
    machine et la poser sur une case libre du sol, ou toucher une machine puis une case libre pour la déplacer
    (cine_buy_machine / cine_move_machine revérifient tout). Autres pièces : une bulle rappelle leur rôle. */
 let arc = null;                       // mode Arcade : {id, mode:'idle' | 'buy' | 'move', sel: id de la machine choisie}
-const roomAt = (x, y) => cpRooms.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+const roomAt = cellOwner;                                                // pièce ou couloir qui occupe la case
 const arcFloor = (r, x, y) => x >= 1 && x < r.w - 1 && y >= 2 && y < r.h - 1;     // sol où poser une machine (comme le serveur)
 const arcMax = r => (r.w - 2) * (r.h - 3);
 

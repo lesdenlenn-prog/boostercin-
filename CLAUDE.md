@@ -289,6 +289,25 @@ Objectif : comptes Supabase, tirage et économie côté serveur, client en lectu
        une petite arcade pouvait n'avoir plus aucun emplacement avec une porte sur chaque mur (calcul du pire cas).
      - Tests : `node supabase/tests/cinema_corridors.mjs .env <migration|->` (38 vérifications, transaction annulée),
        remplace `cinema_rooms.mjs`. `cinema_rules.mjs` (règles du client) sera mis à jour en K2/K4 avec le client.
+   - **K2** (à tester) : dessin.
+     - Occupation côté client : `cpOcc` ("x,y" → pièce, cases des couloirs comprises ; `cpBuildOcc` à chaque état),
+       `cellOwner` ; `roomAt` = `cellOwner`. L'état garde `cells` et `floor` des couloirs.
+     - Profondeur, dans chaque pièce (découpée à ses cases) : sol · mur du fond · portes du mur du fond · ombres · mobilier
+       · dessus des murs et façade. La porte au nord n'est plus un trou (le parquet ne traverse plus le mur, rien ne recoupe le
+       mobilier) : `doorway` = ouverture sombre + encadrement doré dans le mur du fond, dessus du mur continu ; porte au sud :
+       montants dorés dans la façade. Graine du parquet = position de la pièce (et non son rang dans la liste).
+     - Couloirs (`drawCorridor`) : découpés à leurs propres cases ; sol `floorFill` parquet / carpet (moquette rouge à
+       losange doré par case) / tiles (damier crème-bordeaux 8 px) / marble (dalles + veines) ; murs bas = simple bordure
+       (dessus 3 px + ombre) sur chaque côté qui ne donne ni sur un autre couloir (le sol continue) ni sur une porte d'une
+       pièce (`doorCells`, seuil doré) ; couloir en chantier = béton + rubalise sur les bords + plot. Plus de mobilier dans
+       les couloirs. Étiquette du chantier sur la case du milieu (`tagPos`).
+     - Arcade : moquette à motif régulier de 16 × 16 px calé sur la grille (losange, croix cyan, points jaunes et roses).
+     - Règles de pose du client recopiées des nouvelles du serveur (`wallOk`, `cineDoor(n, o)` avec n.type, `cineCheck`
+       sur `cpOcc`, `cineSpots` autour de toutes les cases construites) ; « Couloir » retiré du menu Construire (tracé en K4).
+     - Vérifié : `cinema_rules.mjs` (800 placements autour de couloirs de 1, 2, 3 cases et d'une salle : 0 écart) ; captures
+       de 4 scénarios construits sur le serveur (arcade avec un couloir par côté, salle avec couloirs à l'ouest, à l'est, au
+       sud et le long de l'écran, couloirs de 1 / 2 / 3 cases en angle, 4 sols) aux zooms ×2 à ×4, densités 1 à 3 ; aucun
+       pixel dans les cases vides (fond + grille seulement) ; chaque pièce redessinée seule = mêmes pixels dans ses cases.
 
 ### Décisions
 - Collections localStorage existantes : on repart de zéro, pas d'import.
