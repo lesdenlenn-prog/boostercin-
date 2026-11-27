@@ -255,12 +255,40 @@ Objectif : comptes Supabase, tirage et économie côté serveur, client en lectu
      se balancent et plante qui ondule (`liftSprite` : copie du morceau de plan animée par-dessus), applique qui grésille,
      frigo qui sursaute ; borne choisie dans le mode Arcade qui sursaute (`fxMachine`). Web Animations transform + opacity,
      éléments retirés à la fin. Toucher ailleurs dans la pièce garde son rôle (film, arcade, bulle).
-   - **Nettoyage** (préparé, testé, PAS encore appliqué) : `20261126120000_cinema_cleanup.sql`. Vérifie que `cine_*` existe,
-     verse la caisse de chaque ancien cinéma en Billets (`_cinema_settle` puis `floor(banked)`), supprime les 19 fonctions
-     et les 5 tables de l'ancien modèle ; garde `cinema_rarity` et `profiles.tickets`. Ordre : fusion de `cinema-jeu` dans
-     main + push, attendre que Vercel serve le nouveau client, PUIS `db push` (le nouveau client n'utilise plus l'ancien
-     modèle ; l'ancien client casserait si on nettoyait avant). Irréversible : confirmation de l'utilisateur obligatoire.
-     `supabase/tests/cinema.sql` (tests de l'ancien modèle) retiré ; le test 11b de `cinema_rooms.mjs` vérifie le nettoyage.
+   - **Nettoyage** (appliqué le 27/11/2026, après la fusion) : `20261126120000_cinema_cleanup.sql`. Caisse de l'ancien
+     cinéma versée en Billets, 19 fonctions et 5 tables de l'ancien modèle supprimées ; `cinema_rarity` gardée.
+
+7. **Corrections et améliorations du Cinéma** (branche `cinema-jeu` recréée depuis main, étapes K1 → K5, « commit » à
+   chaque étape) : K1 serveur · K2 dessin (profondeur, portes discrètes, couloirs à murs bas et 4 sols, moquette d'arcade
+   régulière) · K3 salles × 2 + affiche du film sur l'écran (entière, centrée, bandes sombres, pixelisée, halo) · K4 tracé
+   des couloirs au doigt · K5 passages devant les portes (machines et mobilier).
+   - **K1** (appliqué le 27/11/2026, testé) : `20261127120000_cinema_corridors.sql`.
+     - Remise à la base de tous les cinémas, avec remboursement des Billets dépensés (pièces, machines achetées, niveaux du
+       guichet, caisse ; calcul avec l'équilibrage d'avant) ; gemmes non remboursées.
+     - Tailles : salles 8×10 / 10×12 / 12×16 à 5 billets/case (mêmes prix qu'avant : 400 / 600 / 960 × 1,5^n) ; arcades
+       7×7 / 8×8 / 9×9 à 9 billets/case, `max_machines` 6 / 12 / 20 (colonne de `cine_room_types`). Les lignes 'corridor'
+       restent dans les offres pour le client en ligne jusqu'à la fusion (le nouveau client les ignore ; à supprimer ensuite).
+     - `cine_cells` (user_id, x, y, room_id ; clé primaire = une case ne peut être occupée qu'une fois) : toutes les pièces,
+       base comprise (`_cine_fill`). Chevauchement et voisinage calculés case par case.
+     - Couloirs libres : `cine_build_corridor(cells [[x,y],…], floor)` ; 1 à `corridor_max_cells` (40) cases d'un seul tenant,
+       pas de carré 4 × 4 plein (`corridor_max_width` 3), sol parquet / carpet / tiles / marble (`cine_rooms.floor`),
+       prix = cases × `corridor_cost` (5), durée = max(`corridor_min_seconds` 60, cases × `corridor_seconds` 20) ; doit toucher
+       un couloir construit (raccord sans porte) ou ouvrir une porte dans au moins une pièce construite (une porte par pièce
+       touchée, `_cine_corridor_door`). Refus : busy, bad_shape, too_long, too_wide, out_of_grid, overlap, no_door,
+       insufficient_tickets. Couloir : x, y, w, h = rectangle englobant ; `cells` dans l'état.
+     - Portes (`_cine_rect_door`, `_cine_corridor_door`, `_cine_wall_ok`) : bandes inchangées (mur e/w : rangées
+       [y + 2, y + h − 1) ; mur n/s : colonnes [x + 1, x + w − 1)), couloir sans bande, **aucune porte sur le mur nord
+       d'une salle de projection** ; plus longue suite de positions valides (murs dans l'ordre n, s, e, w, la première
+       l'emporte), porte = min(3, suite) cases centrée (aussi sur les murs n/s, 1 case possible). Porte d'une pièce :
+       `{side, at, len, to}` ; porte notée sur un couloir : `{side, x, y, len, to}` (x, y = 1re case du couloir).
+     - Passages (`_cine_passage`) : la case juste devant chaque porte (n : rangée 2, s : h − 2, w : colonne 1, e : w − 2).
+       Arcade : emplacements = sol hors passages (`_cine_slot`), maximum = min(max de la taille, emplacements)
+       (`_cine_machine_max`, `max_machines` de chaque arcade dans l'état) ; 1re machine sur le 1er emplacement ; achat
+       (refus full / bad_cell) et déplacement seulement sur un emplacement ; une nouvelle porte déplace les machines gênées
+       vers l'emplacement libre le plus proche (`_cine_fit_machines`, exception si impossible). Profondeur d'1 case : avec 2,
+       une petite arcade pouvait n'avoir plus aucun emplacement avec une porte sur chaque mur (calcul du pire cas).
+     - Tests : `node supabase/tests/cinema_corridors.mjs .env <migration|->` (38 vérifications, transaction annulée),
+       remplace `cinema_rooms.mjs`. `cinema_rules.mjs` (règles du client) sera mis à jour en K2/K4 avec le client.
 
 ### Décisions
 - Collections localStorage existantes : on repart de zéro, pas d'import.
