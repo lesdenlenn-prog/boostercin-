@@ -118,11 +118,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold-hi);outlin
 .fx-lamp{border-radius:50%;background:radial-gradient(closest-side,rgba(255,214,130,.5),rgba(255,214,130,0));
   opacity:.6;animation:fx-breathe 4s ease-in-out infinite}
 @keyframes fx-breathe{50%{opacity:1}}
-.fx-beam{background:linear-gradient(to bottom,rgba(255,246,208,.22),rgba(255,246,208,.02));mix-blend-mode:screen;
+.fx-beam{background:linear-gradient(to bottom,rgba(255,246,208,.14),rgba(255,246,208,.01));mix-blend-mode:screen;
   clip-path:polygon(0 0,100% 0,52% 100%,48% 100%);opacity:.7;animation:fx-beam 2.6s steps(1) infinite}
 @keyframes fx-beam{0%{opacity:.7}23%{opacity:.45}31%{opacity:.8}57%{opacity:.6}74%{opacity:.85}}
 .app:not([data-page="cinema"]) #cpFx > *{animation-play-state:paused}
 .fx-sprite{image-rendering:crisp-edges;image-rendering:pixelated}
+.fx-poster{image-rendering:crisp-edges;image-rendering:pixelated;opacity:0;transition:opacity .4s;
+  box-shadow:0 0 8px 2px rgba(205,225,255,.3),0 0 2px rgba(255,246,208,.6)}
+.fx-poster.on{opacity:1}
 .fx-bit{border-radius:1px}
 .fx-off{background:#1d0d17}
 .fx-flash{border-radius:50%;background:radial-gradient(closest-side,rgba(255,240,190,.95),rgba(255,214,130,0))}
@@ -1711,7 +1714,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold-hi);outlin
     </section>
     <!-- Cinéma (mode gestion) : plan pixel art en plein écran, HUD par-dessus. Tout est calculé par Supabase (cine_*). -->
     <section class="view view-cine" id="view-cinema" aria-label="Cinéma">
-      <div class="cine-plan" id="cinePlan" role="img" aria-label="Plan du cinéma. Glisse pour te déplacer, pince pour zoomer."><div id="cpStage"><canvas id="cpCanvas"></canvas><canvas id="cpHl"></canvas><canvas id="cpGhost"></canvas><div id="cpFx"></div><div id="cpTags"></div></div></div>
+      <div class="cine-plan" id="cinePlan" role="img" aria-label="Plan du cinéma. Glisse pour te déplacer, pince pour zoomer."><div id="cpStage"><canvas id="cpCanvas"></canvas><canvas id="cpObj"></canvas><canvas id="cpHl"></canvas><canvas id="cpGhost"></canvas><div id="cpFx"></div><div id="cpTags"></div></div></div>
       <!-- colonne de boutons ronds : Construire, Mes pièces, outils admin -->
       <div class="cine-ui cine-side" id="cineSide">
         <button class="cside-btn" id="cineBuild" type="button" aria-pressed="false" aria-label="Construire" title="Construire">🔨</button>
@@ -5123,6 +5126,7 @@ const CINE_BASE = [                                         // base identique po
   {id:-1, type:'box_office', x:19, y:32, w:8, h:7,  built:true, doors:[{side:'w', at:3, len:3}]},
 ];
 let cpGrid = {cols:40, rows:40}, cpRooms = CINE_BASE, cpSig = '', cpBuild = null;
+let cpPaint = null;                   // (ctx, spot, ox, oy) : redessine un objet animable (défini par cpRender)
 let cpSpots = [];                     // éléments de décor du dernier dessin : {kind, x, y, w, h, room, color} (pixels de dessin)
 // Occupation des cases : "x,y" → pièce (rectangle, ou cases d'un couloir) ; sert au dessin des couloirs et aux règles de pose
 let cpOcc = new Map();
@@ -5182,20 +5186,29 @@ function cpZones(r){
   return {P, F, Wl, doors:{n:span('n'), s:span('s'), e:span('e'), w:span('w')}};
 }
 
-function cpRender(cv){
+function cpRender(cv, ocv = cpObj){                          // cv : sols et murs ; ocv : objets animables
   const {T, WH, CAP, FRONT} = CPX;
   CPX.W = cpGrid.cols * T; CPX.H = cpGrid.rows * T;
   cv.width = CPX.W; cv.height = CPX.H;
-  const g = cv.getContext('2d');
+  let g = cv.getContext('2d');                               // changé le temps de dessiner un objet sur son calque
   g.imageSmoothingEnabled = false;
   const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
   const shade = (x, y, w, h, a) => R(x, y, w, h, CPC.shadow + a + ')');
   const out = (x, y, w, h) => { R(x - 1, y - 1, w + 2, 1, CPC.ink); R(x - 1, y + h, w + 2, 1, CPC.ink); R(x - 1, y, 1, h, CPC.ink); R(x + w, y, 1, h, CPC.ink); };
   const glow = (x, y, w, h, c, a) => { g.globalAlpha = a; R(x, y, w, h, c); g.globalAlpha = 1; };
   // éléments de décor qu'on peut toucher ou animer (J6), avec la pièce en cours de dessin
-  let curRoom = null;
+  // ÉCHELLE COMMUNE : 1 case = 16 px = la place d'une personne debout (un personnage ferait ≈ 10 × 24 px). Un meuble posé
+  // sur une case fait au plus 14 px de large : borne d'arcade 12 × 24, frigo 12 × 22, fauteuil de cinéma 12 × 13,
+  // machine à pop-corn 16 × 30, plante 8 × 18 ; comptoir ≈ 18 px de haut ; portes de 1 à 3 cases.
+  //
+  // CALQUES : le plan (cv) ne reçoit que les sols, les murs et le décor fixe. Chaque objet animable passe par obj() : il
+  // n'est pas dessiné sur le plan mais sur le calque des objets (ocv, au-dessus), d'où il peut être retiré et animé seul
+  // (liftSprite) pendant que le sol et les murs restent fixes. draw() le redessine (painting = vrai), découpé à sa pièce.
+  let curRoom = null, curP = null, painting = false;
   cpSpots = [];
-  const spot = (kind, x, y, w, h, extra = {}) => cpSpots.push({kind, x, y, w, h, room: curRoom && curRoom.id, ...extra});
+  const spot = (kind, x, y, w, h, extra = {}) => { if(!painting) cpSpots.push({kind, x, y, w, h, room: curRoom && curRoom.id, ...extra}); };
+  const obj = (kind, x, y, w, h, draw, extra = {}) =>
+    cpSpots.push({kind, x: x - 2, y: y - 2, w: w + 4, h: h + 4, room: curRoom && curRoom.id, clip: curP, draw, ...extra});
 
   // --- Hors plan : aplat violet sombre et léger quadrillage (le trait appartient à la case qui commence là)
   R(0, 0, CPX.W, CPX.H, CPC.void);
@@ -5285,7 +5298,7 @@ function cpRender(cv){
   }
   // Décor du mur du fond : rien là où une porte au nord ouvre le mur (wallDoors = ouvertures de la pièce en cours, en px)
   let wallDoors = [];
-  const onDoor = (x0, x1) => wallDoors.some(([a, b]) => x0 < b + 2 && a - 2 < x1);
+  const onDoor = (x0, x1) => !painting && wallDoors.some(([a, b]) => x0 < b + 2 && a - 2 < x1);
   function neon(s, cx, y, k, c, halo){                                     // tube lumineux sur plaque sombre, halo en escalier
     const w = cpTextW(s, k), x = cx - (w >> 1), acc = s.includes('É') ? 2 * k : 0;
     if(onDoor(x - 5, x + w + 5)) return;
@@ -5296,7 +5309,7 @@ function cpRender(cv){
   }
   function poster(x, y, w, h, pal){                                        // affiche de film imaginaire, cadre doré
     if(onDoor(x, x + w + 3)) return;
-    spot('poster', x, y, w + 2, h + 2);
+    if(!painting) return obj('poster', x - 1, y - 1, w + 4, h + 4, () => poster(x, y, w, h, pal));
     shade(x + 1, y + 1, w + 2, h + 2, .3);
     R(x, y, w, h, CPC.goldLo); R(x + 1, y + 1, w - 2, h - 2, CPC.gold);
     const ix = x + 2, iy = y + 2, iw = w - 4, ih = h - 4;
@@ -5325,7 +5338,7 @@ function cpRender(cv){
   }
   function ropeV(x, y1, y2){ for(let y = y1; y < y2; y++){ R(x, y, 1, 1, CPC.rope); R(x + 1, y, 1, 1, CPC.ropeLo); } }
   function plant(x, y){                                                    // plante en pot (pied au point x, y)
-    spot('plant', x - 1, y - 18, 10, 19);
+    if(!painting) return obj('plant', x - 1, y - 18, 10, 20, () => plant(x, y));
     shade(x - 1, y - 1, 10, 2, .3);
     R(x, y - 6, 8, 6, '#b5653a'); R(x, y - 6, 8, 1, '#d27f4c'); R(x + 1, y - 1, 6, 1, '#8c4a27'); out(x, y - 6, 8, 6);
     [[1, -14, 3, 9], [4, -16, 3, 11], [0, -10, 2, 5], [6, -11, 2, 6], [2, -18, 2, 4]].forEach(([a, b, w, h], i) =>
@@ -5333,7 +5346,7 @@ function cpRender(cv){
     R(x + 4, y - 16, 1, 1, '#8fd18f'); R(x + 1, y - 13, 1, 1, '#8fd18f');
   }
   function popcornMachine(x, y){                                           // machine à pop-corn (pied au point x, y)
-    spot('popcorn', x - 1, y - 30, 18, 31);
+    if(!painting) return obj('popcorn', x - 1, y - 30, 18, 34, () => popcornMachine(x, y));
     shade(x - 1, y, 18, 3, .32);
     R(x, y - 14, 16, 14, '#b8282f'); for(let i = 2; i < 16; i += 4) R(x + i, y - 14, 2, 14, '#e9e1d6');
     R(x, y - 14, 16, 1, '#7d1820');
@@ -5344,7 +5357,6 @@ function cpRender(cv){
     out(x, y - 27, 16, 27); out(x - 1, y - 30, 18, 3);
   }
   function counter(x, y, w){                                               // comptoir : dessus en bois clair, façade en lambris
-    spot(curRoom && curRoom.type === 'box_office' ? 'register' : 'candy', x, y - 10, w, 28);
     shade(x + 1, y + 18, w, 3, .3);
     R(x, y, w, 6, '#d9ab70'); R(x, y, w, 1, '#f0c88d'); R(x, y + 5, w, 1, '#b4834c');
     for(let xx = x, k = 0; xx < x + w; xx += 6, k++){
@@ -5370,7 +5382,7 @@ function cpRender(cv){
   }
   function priceBoard(x, y){                                               // tableau des tarifs
     if(onDoor(x, x + 20)) return;
-    spot('board', x, y, 20, 16);
+    if(!painting) return obj('board', x - 1, y - 1, 22, 18, () => priceBoard(x, y));
     R(x, y, 20, 16, '#1d2a26'); out(x, y, 20, 16); R(x, y, 20, 1, CPC.goldLo);
     for(let i = 0; i < 4; i++){ R(x + 2, y + 3 + i * 3, 10, 1, '#d8e6dc'); R(x + 15, y + 3 + i * 3, 3, 1, CPC.gold); }
   }
@@ -5389,7 +5401,7 @@ function cpRender(cv){
   }
   function jar(x, y){ R(x, y - 6, 5, 6, '#cfeaf3'); R(x + 1, y - 4, 3, 3, ['#ff5c8a', '#ffd23f', '#5cd6ff'][(x >> 3) % 3]); R(x, y - 7, 5, 1, '#e0473f'); out(x, y - 7, 5, 7); }
   function fridge(x, foot){                                               // frigo vitré de boissons
-    spot('bounce', x - 1, foot - 22, 14, 23);
+    if(!painting) return obj('bounce', x - 1, foot - 22, 14, 25, () => fridge(x, foot));
     shade(x - 1, foot, 14, 2, .3);
     R(x, foot - 22, 12, 22, '#d9dde3'); R(x + 1, foot - 21, 10, 18, '#9fd6ef');
     for(let row = 0; row < 3; row++) for(let k = 0; k < 3; k++) R(x + 2 + k * 3, foot - 19 + row * 6, 2, 4, ['#e0473f', '#2fb67c', '#f6d04a'][(row + k) % 3]);
@@ -5420,41 +5432,56 @@ function cpRender(cv){
       sconce(Wl.x + Wl.w - 23, Wl.y + 8);                                   // entre le néon et l'affiche
       const cy = F.y + 8, cw = F.w - 16;
       theatre(F.x, cy + 18, F.w, F.y + F.h - cy - 18);                      // moquette devant le comptoir
-      counter(F.x + 8, cy, cw);
-      register(F.x + 28, cy + 4); tickets(F.x + 50, cy + 4); bucket(F.x + 66, cy + 4); bucket(F.x + 74, cy + 4);
+      // comptoir et ce qui est posé dessus : un seul objet (il bouge en bloc)
+      obj('register', F.x + 8, cy - 10, cw, 31, () => {
+        counter(F.x + 8, cy, cw);
+        register(F.x + 28, cy + 4); tickets(F.x + 50, cy + 4); bucket(F.x + 66, cy + 4); bucket(F.x + 74, cy + 4);
+      });
       const q1 = cy + 34, q2 = cy + 52, qx = [F.x + 16, F.x + 42, F.x + 68, F.x + 94];
       qx.forEach((x, i) => { post(x, q1); if(i) rope(qx[i - 1], x, q1 - 9); });
       qx.slice(1).forEach((x, i, a) => { post(x, q2); if(i) rope(a[i - 1], x, q2 - 9); });
       plant(F.x + F.w - 10, F.y + F.h - 1);
     },
     // --- Pièces construites par le joueur (J5) : mobilier selon le type ; r = pièce (film, machines)
-    projection(z, r){                                                     // écran, rideaux, faisceau, rangées de fauteuils
+    projection(z, r){                                                     // salle × 2 : estrade, grand écran entre rideaux, fauteuils et allées
       const {F, Wl} = z;
       theatre(F.x, F.y, F.w, F.h);
-      // écran dans la plus grande partie du mur du fond qui n'est pas ouverte par une porte (rideaux compris)
+      // estrade en bois au pied de l'écran
+      R(F.x, F.y, F.w, 8, '#7a4526'); R(F.x, F.y, F.w, 1, '#9c5c33');
+      for(let x = F.x + 7; x < F.x + F.w; x += 8) R(x, F.y + 1, 1, 7, '#5e331c');
+      R(F.x, F.y + 8, F.w, 2, '#3e2010'); shade(F.x, F.y + 10, F.w, 2, .3);
+      // écran dans la plus grande partie du mur du fond sans porte (rideaux compris)
       const seg = pieces(Wl.x, Wl.x + Wl.w, wallDoors.map(([p, q]) => [p - 3, q + 3])).reduce((m, s) => s[1] - s[0] > m[1] - m[0] ? s : m, [0, 0]);
-      const sw = seg[1] - seg[0] - 20, sx = seg[0] + 10, sy = Wl.y + 4, sh = WH - 12;
-      if(sw >= 12){
-        for(const cx0 of [sx - 8, sx + sw + 2]) for(let k = 0; k < 6; k++) R(cx0 + k, Wl.y + 1, 1, WH - 5, k % 2 ? '#8e1f2a' : '#b8323d');
-        R(sx - 2, sy - 2, sw + 4, sh + 4, '#1a1014');
-        if(r.film){                                                       // film projeté : image claire, propre au film
-          const rr = cpRng(r.film.id), pal = [['#7fb7ff', '#2f5aa8'], ['#ffb36b', '#a8452f'], ['#9be3a1', '#2f7a4f'], ['#d6a6ff', '#5b2f9a']][r.film.id % 4];
-          R(sx, sy, sw, sh, pal[0]); R(sx, sy + (sh >> 1) + 2, sw, sh - (sh >> 1) - 2, pal[1]);
-          R(sx + 3 + Math.floor(rr() * (sw - 10)), sy + 3, 4, 4, '#fff6d0');
-          for(let i = 0; i < sw; i += 3) R(sx + i, sy + (sh >> 1) + 1 - Math.floor(rr() * 3), 3, 2, pal[1]);
-          R(sx, sy, sw, 1, '#ffffff');
-          g.globalAlpha = .09;                                            // faisceau du projecteur, depuis le fond de la salle
-          const cx = sx + (sw >> 1), y0 = F.y, y1 = F.y + F.h;
-          for(let y = y0; y < y1; y++){ const w = Math.max(3, Math.round(sw * (1 - (y - y0) / (y1 - y0)) * .9)); R(cx - (w >> 1), y, w, 1, '#fff6d0'); }
+      const sw = seg[1] - seg[0] - 24, sx = seg[0] + 12, sy = Wl.y + 3, sh = WH - 7;
+      if(sw >= 16){
+        for(const cx0 of [sx - 11, sx + sw + 2]) for(let k = 0; k < 9; k++) R(cx0 + k, Wl.y + 2, 1, WH - 4, ['#b8323d', '#9a2632', '#c9434d'][k % 3]);
+        R(sx - 11, Wl.y, sw + 22, 3, '#8e1f2a'); R(sx - 11, Wl.y + 3, sw + 22, 1, CPC.gold);      // lambrequin
+        R(sx - 2, sy + 1, sw + 4, sh + 1, '#1a1014');                                            // cadre
+        if(r.film){
+          // écran éclairé ; l'affiche du film est posée par-dessus (calque #cpFx, voir cpBuildFx), légèrement pixelisée
+          R(sx, sy + 2, sw, sh - 2, '#1d2233'); R(sx, sy + 2, sw, 1, '#3a4466');
+          spot('screen', sx, sy + 2, sw, sh - 2, {poster: r.film.poster || null});
+          g.globalAlpha = .05;                                            // faisceau du projecteur, depuis le fond de la salle
+          const cx = sx + (sw >> 1), y0 = F.y + 10, y1 = F.y + F.h;
+          for(let y = y0; y < y1; y++){ const w = Math.max(3, Math.round(sw * (1 - (y - y0) / (y1 - y0)) * .8)); R(cx - (w >> 1), y, w, 1, '#fff6d0'); }
           g.globalAlpha = 1;
-          spot('beam', cx - Math.round(sw * .45), y0, Math.round(sw * .9), y1 - y0);
-        }else{ R(sx, sy, sw, sh, '#454b57'); R(sx, sy, sw, 1, '#5a616e'); }
+          spot('beam', cx - Math.round(sw * .4), y0, Math.round(sw * .8), y1 - y0);
+        }else{ R(sx, sy + 2, sw, sh - 2, '#454b57'); R(sx, sy + 2, sw, 1, '#5a616e'); }
       }
-      const cx = F.x + (F.w >> 1);
-      for(let y = F.y + 9; y + 7 <= F.y + F.h - 1; y += 9) for(let x = F.x + 3; x + 6 <= F.x + F.w - 3; x += 8){
-        if(F.w > 44 && Math.abs(x + 3 - cx) < 6) continue;                // allée centrale dans les grandes salles
-        shade(x, y + 6, 6, 1, .3);
-        R(x, y, 6, 2, '#7d1820'); R(x, y + 2, 6, 3, '#b8282f'); R(x, y + 2, 6, 1, '#d9464d'); R(x, y + 5, 6, 1, '#4a0f15');
+      // fauteuils à l'échelle commune (12 × 13 px, un par case) : colonnes 2 à w − 3 (allées le long des murs), rangées
+      // 3 à h − 3 (estrade devant, allée au fond) ; allée centrale d'une case dans les salles d'au moins 10 cases de large
+      const {P} = z, W = Math.round(P.w / T), H = Math.round(P.h / T), aisle = W >= 10 ? W >> 1 : -1;
+      for(let row = 3; row <= H - 3; row++){
+        for(let col = 2; col <= W - 3; col++){
+          if(col === aisle) continue;
+          const x = P.x + col * T + 2, y = P.y + row * T + 1;
+          shade(x, y + 13, 12, 2, .3);
+          R(x - 1, y + 3, 2, 7, '#5a1219'); R(x + 11, y + 3, 2, 7, '#5a1219');             // accoudoirs
+          R(x, y, 12, 5, '#7d1820'); R(x, y, 12, 1, '#a02a34'); R(x + 1, y + 1, 10, 1, '#8e1f2a');   // dossier
+          R(x, y + 5, 12, 6, '#b8282f'); R(x, y + 5, 12, 1, '#d9464d'); R(x + 1, y + 10, 10, 1, '#8e1f2a');   // assise
+          R(x + 1, y + 11, 2, 2, '#4a0f15'); R(x + 9, y + 11, 2, 2, '#4a0f15');               // pieds
+        }
+        if(aisle > 0) R(P.x + aisle * T + 7, P.y + row * T + 12, 2, 1, CPC.goldLo);        // balisage de l'allée
       }
     },
     arcade(z, r){                                                         // moquette néon, enseigne, machines (cases de l'état)
@@ -5476,7 +5503,10 @@ function cpRender(cv){
       R(Wl.x, Wl.y + 3, Wl.w, 13, '#2b1840');
       for(let x = Wl.x + 2; x < Wl.x + Wl.w; x += 5) R(x, Wl.y + 9, 1, 1, '#4a2a6a');
       neon('ARCADE', Wl.x + (Wl.w >> 1), Wl.y + 6, cpTextW('ARCADE', 2) <= Wl.w - 14 ? 2 : 1, '#ff5ce1', '#b31fd6');
-      [...(r.machines || [])].sort((a, b) => a.y - b.y || a.x - b.x).forEach(m => machine(P.x + m.x * T + 2, P.y + m.y * T + T - 1, m.id));
+      [...(r.machines || [])].sort((a, b) => a.y - b.y || a.x - b.x).forEach(m => {
+        const x = P.x + m.x * T + 2, foot = P.y + m.y * T + T - 1;
+        obj('machine', x - 1, foot - 24, 14, 26, () => machine(x, foot, m.id), {mid: m.id});
+      });
     },
     toilets(z, r){                                                        // carrelage, miroirs et lavabos, cabines
       const {F, Wl} = z;
@@ -5507,9 +5537,11 @@ function cpRender(cv){
         R(x, y, Math.min(8, F.x + F.w - x), Math.min(8, F.y + F.h - y), ((x - F.x) / 8 + (y - F.y) / 8) % 2 ? '#f1dfc0' : '#d9b98c');
       neon('SNACKS', Wl.x + (Wl.w >> 1), Wl.y + 8, cpTextW('SNACKS', 2) <= Wl.w - 14 ? 2 : 1, '#ffd23f', '#ff8a00');
       const cy = F.y + 3, cw = F.w - 10;
-      counter(F.x + 5, cy, cw);
-      bucket(F.x + 9, cy + 4); jar(F.x + 18, cy + 4); jar(F.x + 25, cy + 4);
-      if(cw > 40) tickets(F.x + cw - 8, cy + 4);
+      obj('candy', F.x + 5, cy - 10, cw, 31, () => {
+        counter(F.x + 5, cy, cw);
+        bucket(F.x + 9, cy + 4); jar(F.x + 18, cy + 4); jar(F.x + 25, cy + 4);
+        if(cw > 40) tickets(F.x + cw - 8, cy + 4);
+      });
       if(F.h >= 34){ popcornMachine(F.x + 3, F.y + F.h - 2); if(F.w >= 44) fridge(F.x + F.w - 15, F.y + F.h - 2); }
     },
   };
@@ -5628,7 +5660,7 @@ function cpRender(cv){
     shade(F.x, F.y, F.w, 2, .28); shade(F.x, F.y + 2, F.w, 2, .16); shade(F.x, F.y + 4, F.w, 3, .07);   // pied du mur du fond
     for(const [a, b] of pieces(F.y - P.y, F.y + F.h - P.y, doors.w)) shade(F.x, P.y + a, 2, b - a, .12);
     for(const [a, b] of pieces(F.y - P.y, F.y + F.h - P.y, doors.e)) shade(F.x + F.w - 2, P.y + a, 2, b - a, .08);
-    curRoom = r;
+    curRoom = r; curP = P;
     wallDoors = doors.n.map(([a, b]) => [P.x + a, P.x + b]);
     (DECOR[r.type] || (() => {}))(z, r);
     // dessus du mur du fond (continu : la porte du nord est une ouverture dans le mur, pas un trou dans le plan)
@@ -5726,12 +5758,25 @@ function cpRender(cv){
   }
   cpRooms.forEach((r, i) => r.type === 'corridor' ? drawCorridor(r) : r.built === false ? drawSite(r) : drawRoom(r, i));
   if(cpBuild && cpBuild.kind === 'box_office'){ const bo = cpRooms.find(r => r.type === 'box_office'); if(bo) siteOver(bo); }
+  curRoom = null; curP = null;
+  // calque des objets animables, dans l'ordre du dessin (profondeur), chacun découpé à sa pièce
+  cpPaint = (ctx, s, ox = 0, oy = 0) => {
+    const keep = g; g = ctx; painting = true;
+    ctx.save(); ctx.translate(-ox, -oy);
+    if(s.clip){ ctx.beginPath(); ctx.rect(s.clip.x, s.clip.y, s.clip.w, s.clip.h); ctx.clip(); }
+    try{ s.draw(); } finally{ ctx.restore(); painting = false; g = keep; }
+  };
+  if(ocv){
+    ocv.width = CPX.W; ocv.height = CPX.H;
+    const oc = ocv.getContext('2d'); oc.imageSmoothingEnabled = false;
+    for(const s of cpSpots) if(s.draw) cpPaint(oc, s);
+  }
   cpBuildFx();                                              // ambiance du décor (néons, appliques, faisceaux)
 }
 // État du serveur → plan (redessiné seulement si les pièces ou la grille changent)
 function cinePlanSet(st){
   const rooms = st.rooms.map(r => ({id:r.id, type:r.type, size:r.size, x:r.x, y:r.y, w:r.w, h:r.h, built:r.built, doors:r.doors || [],
-    film: r.film ? {id:r.film.id} : null, machines:(r.machines || []).map(m => ({id:m.id, x:m.x, y:m.y})),
+    film: r.film ? {id:r.film.id, poster:r.film.poster || null} : null, machines:(r.machines || []).map(m => ({id:m.id, x:m.x, y:m.y})),
     cells: r.cells || null, floor: r.floor || null}));
   const build = st.build ? {kind:st.build.kind, room_id:st.build.room_id} : null;
   const sig = JSON.stringify([st.grid, rooms, build]);
@@ -5750,7 +5795,7 @@ function cinePlanSet(st){
 /* ---------- Plan : glisser (pointeurs), zoom par paliers entiers (pincement, molette) ----------
    Le zoom (niveau 1 à 5) se traduit en un nombre ENTIER de pixels physiques par pixel de dessin (cpv.ds), et le décalage
    est arrondi au pixel physique, en tenant compte de la position exacte du cadre : le rendu reste net à toute densité. */
-const cpPlan = $('#cinePlan'), cpCanvas = $('#cpCanvas'), cpStage = $('#cpStage');
+const cpPlan = $('#cinePlan'), cpCanvas = $('#cpCanvas'), cpStage = $('#cpStage'), cpObj = $('#cpObj');
 const cpv = {lv:2, ds:2, dpr:1, x:0, y:0, ready:false};    // niveau de zoom, pixels physiques par pixel de dessin, décalage (px CSS)
 const cpCssW = () => CPX.W * cpv.ds / cpv.dpr, cpCssH = () => CPX.H * cpv.ds / cpv.dpr;
 function cpScale(){
@@ -6273,15 +6318,74 @@ function cpBuildFx(){
   cpFx.innerHTML = cpSpots.map((s, i) => {
     if(s.kind === 'neon') return `<i class="fx-neon" data-i="${i}" style="${fxPos(s.x, s.y, s.w, s.h)};--c:${s.color};animation-delay:-${(i * 2.3) % 7}s"></i>`;
     if(s.kind === 'lamp') return `<i class="fx-lamp" style="${fxPos(s.x - 8, s.y - 7, s.w + 16, s.h + 14)};animation-delay:-${(i * 1.7) % 4}s"></i>`;
+    if(s.kind === 'screen' && s.poster) return `<canvas class="fx-poster" data-poster="${esc(s.poster)}" width="${s.w * 4}" height="${s.h * 4}" style="${fxPos(s.x, s.y, s.w, s.h)}"></canvas>`;
     if(s.kind === 'beam') return `<i class="fx-beam" style="${fxPos(s.x, s.y, s.w, s.h)};animation-delay:-${(i * .9) % 2.6}s"></i>`;
     return '';
   }).join('');
+  cpFx.querySelectorAll('.fx-poster').forEach(drawPoster);
+}
+// Affiches : une image par film (cache), chargée en crossOrigin « anonymous » (TMDB répond Access-Control-Allow-Origin: *)
+// pour en lire les pixels ; si la lecture était refusée, l'affiche est chargée sans, avec un dégradé neutre.
+// Dessinée dans un canvas à 4 × la résolution du plan, avec lissage, puis affichée sans lissage : très légèrement pixelisée.
+const posterCache = new Map();
+const NEUTRAL = [[42, 48, 70], [59, 69, 96], [42, 48, 70]];
+function posterLoad(path){
+  if(!posterCache.has(path)) posterCache.set(path, new Promise(res => {
+    const url = 'https://image.tmdb.org/t/p/w185' + path, im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => res({im, cols: posterColors(im)});
+    im.onerror = () => { const im2 = new Image(); im2.onload = () => res({im: im2, cols: null}); im2.onerror = () => res(null); im2.src = url; };
+    im.src = url;
+  }));
+  return posterCache.get(path);
+}
+// 3 couleurs dominantes : affiche réduite à 24 × 36, couleurs regroupées par 16 niveaux et par canal (les vives comptent
+// un peu plus que les gris), puis les plus fréquentes assez différentes entre elles. null si les pixels sont illisibles.
+function posterColors(im){
+  try{
+    const c = document.createElement('canvas'); c.width = 24; c.height = 36;
+    const x = c.getContext('2d', {willReadFrequently:true});
+    x.drawImage(im, 0, 0, 24, 36);
+    const d = x.getImageData(0, 0, 24, 36).data, bins = new Map();
+    for(let i = 0; i < d.length; i += 4){
+      const r = d[i], gg = d[i + 1], b = d[i + 2], w = 1 + (Math.max(r, gg, b) - Math.min(r, gg, b)) / 64;
+      const k = (r >> 4) << 8 | (gg >> 4) << 4 | (b >> 4), e = bins.get(k) || {n:0, r:0, g:0, b:0};
+      e.n += w; e.r += r * w; e.g += gg * w; e.b += b * w; bins.set(k, e);
+    }
+    const out = [];
+    for(const e of [...bins.values()].sort((a, b) => b.n - a.n)){
+      const c1 = [e.r / e.n, e.g / e.n, e.b / e.n];
+      if(out.every(c2 => Math.hypot(c1[0] - c2[0], c1[1] - c2[1], c1[2] - c2[2]) > 60)) out.push(c1);
+      if(out.length === 3) break;
+    }
+    while(out.length < 3) out.push(out[out.length - 1] || NEUTRAL[1]);
+    return out.map(c1 => c1.map(Math.round));
+  }catch(e){ return null; }
+}
+function drawPoster(cv){
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const paint = (cols, im) => {
+    const dk = (col, k) => `rgb(${col.map(v => Math.round(v * k)).join(',')})`, gr = c.createLinearGradient(0, 0, W, 0);
+    gr.addColorStop(0, dk(cols[0], .5)); gr.addColorStop(.5, dk(cols[1], .7)); gr.addColorStop(1, dk(cols[2], .5));
+    c.fillStyle = gr; c.fillRect(0, 0, W, H);                  // le reste de l'écran prend les couleurs de l'affiche
+    if(im){
+      const pw = Math.min(W, Math.round(H * im.naturalWidth / im.naturalHeight));
+      c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+      c.drawImage(im, (W - pw) >> 1, 0, pw, H);
+    }
+    const hl = c.createRadialGradient(W / 2, H * .45, 0, W / 2, H * .45, W * .55);   // halo de projection, par-dessus
+    hl.addColorStop(0, 'rgba(255,246,220,.2)'); hl.addColorStop(1, 'rgba(255,246,220,0)');
+    c.fillStyle = hl; c.fillRect(0, 0, W, H);
+  };
+  paint(NEUTRAL, null);                                        // dégradé neutre tant que l'affiche n'est pas là
+  cv.classList.add('on');
+  posterLoad(cv.dataset.poster).then(p => { if(p && cv.isConnected) paint(p.cols || NEUTRAL, p.im); });
 }
 // Élément de décor sous le doigt (le plus petit qui contient le point, en pixels de dessin)
 function spotAt(ax, ay){
   let best = null;
   for(const s of cpSpots){
-    if(s.kind === 'beam' || ax < s.x - 2 || ax > s.x + s.w + 2 || ay < s.y - 2 || ay > s.y + s.h + 2) continue;
+    if(s.kind === 'beam' || s.kind === 'screen' || s.kind === 'machine' || ax < s.x - 2 || ax > s.x + s.w + 2 || ay < s.y - 2 || ay > s.y + s.h + 2) continue;
     if(!best || s.w * s.h < best.w * best.h) best = s;
   }
   return best;
@@ -6290,10 +6394,20 @@ function spotAt(ax, ay){
 function liftSprite(s, origin){
   const c = document.createElement('canvas');
   c.width = s.w; c.height = s.h; c.className = 'fx-sprite';
-  c.getContext('2d').drawImage(cpCanvas, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+  if(s.draw && cpPaint) cpPaint(c.getContext('2d'), s, s.x, s.y);
   c.setAttribute('style', fxPos(s.x, s.y, s.w, s.h) + `;transform-origin:${origin}`);
   cpFx.appendChild(c);
+  if(s.draw) objRedraw(s, s);
+  c.done = () => { c.remove(); if(s.draw) objRedraw(s); };
   return c;
+}
+// Calque des objets : efface un rectangle et y redessine les objets qui le touchent (sauf « except »)
+function objRedraw(rect, except){
+  const c = cpObj.getContext('2d');
+  c.save(); c.beginPath(); c.rect(rect.x, rect.y, rect.w, rect.h); c.clip();
+  c.clearRect(rect.x, rect.y, rect.w, rect.h);
+  for(const s of cpSpots) if(s.draw && s !== except && s.x < rect.x + rect.w && rect.x < s.x + s.w && s.y < rect.y + rect.h && rect.y < s.y + s.h) cpPaint(c, s);
+  c.restore();
 }
 const fxPx = () => cpv.ds / cpv.dpr;                      // pixels CSS par pixel de dessin, au zoom actuel
 function fxBits(x, y, colors, n, {spread = 14, up = 26, size = 2} = {}){       // petits morceaux qui jaillissent puis retombent
@@ -6326,12 +6440,12 @@ function playFx(s){
   if(s.kind === 'popcorn'){                                 // la machine tressaute et le pop-corn éclate par le haut
     const sp = liftSprite(s, '50% 100%');
     play(sp, [{transform:'scale(1,1)'}, {transform:'scale(1.06,.92)', offset:.2}, {transform:'scale(.96,1.06)', offset:.45}, {transform:'scale(1,1)'}],
-         {duration:450}).then(() => sp.remove());
+         {duration:450}).then(() => sp.done());
     fxBits(cx, s.y + 4, ['#fff2b0', '#f6d04a', '#ffffff', '#ffe58a'], 16, {spread:16, up:30, size:3});
   }else if(s.kind === 'register'){                          // la caisse sonne : bulle, pièces qui sautent, comptoir qui vibre
     const sp = liftSprite(s, '50% 100%');
     play(sp, [{transform:'translateX(0)'}, {transform:'translateX(-1.5%)', offset:.15}, {transform:'translateX(1.5%)', offset:.3},
-              {transform:'translateX(-1%)', offset:.45}, {transform:'translateX(0)'}], {duration:420}).then(() => sp.remove());
+              {transform:'translateX(-1%)', offset:.45}, {transform:'translateX(0)'}], {duration:420}).then(() => sp.done());
     fxSay('Ka-ching !', s.x + 26, s.y + 2);
     fxBits(s.x + 26, s.y + 6, ['#f6c453', '#ffe9a8', '#c98a12'], 8, {spread:12, up:22, size:3});
   }else if(s.kind === 'candy'){                             // bonbons et pop-corn qui sautent du comptoir
@@ -6345,11 +6459,11 @@ function playFx(s){
   }else if(s.kind === 'poster' || s.kind === 'board'){      // l'affiche, accrochée par le haut, se balance un peu
     const sp = liftSprite(s, '50% 0%');
     play(sp, [{transform:'rotate(0)'}, {transform:'rotate(-5deg)', offset:.2}, {transform:'rotate(4deg)', offset:.45},
-              {transform:'rotate(-2deg)', offset:.7}, {transform:'rotate(0)'}], {duration:900, easing:'ease-out'}).then(() => sp.remove());
+              {transform:'rotate(-2deg)', offset:.7}, {transform:'rotate(0)'}], {duration:900, easing:'ease-out'}).then(() => sp.done());
   }else if(s.kind === 'plant'){                             // la plante se balance depuis son pot
     const sp = liftSprite(s, '50% 100%');
     play(sp, [{transform:'rotate(0)'}, {transform:'rotate(7deg)', offset:.2}, {transform:'rotate(-6deg)', offset:.45},
-              {transform:'rotate(3deg)', offset:.7}, {transform:'rotate(0)'}], {duration:1000, easing:'ease-out'}).then(() => sp.remove());
+              {transform:'rotate(3deg)', offset:.7}, {transform:'rotate(0)'}], {duration:1000, easing:'ease-out'}).then(() => sp.done());
   }else if(s.kind === 'lamp'){                              // l'applique grésille
     const el = document.createElement('i');
     el.className = 'fx-flash'; el.setAttribute('style', fxPos(s.x - 10, s.y - 9, s.w + 20, s.h + 18));
@@ -6358,15 +6472,17 @@ function playFx(s){
   }else{                                                    // frigo, bocal… : petit sursaut
     const sp = liftSprite(s, '50% 100%');
     play(sp, [{transform:'translateY(0)'}, {transform:'translateY(-8%)', offset:.3}, {transform:'translateY(0)', offset:.6},
-              {transform:'translateY(-3%)', offset:.8}, {transform:'translateY(0)'}], {duration:500}).then(() => sp.remove());
+              {transform:'translateY(-3%)', offset:.8}, {transform:'translateY(0)'}], {duration:500}).then(() => sp.done());
   }
 }
 // Borne d'arcade choisie (mode Arcade) : petit sursaut
 function fxMachine(r, m){
   if(RM) return;
-  const T = CPX.T, sp = liftSprite({x:(r.x + m.x) * T + 2, y:(r.y + m.y) * T + T - 1 - 24, w:12, h:24}, '50% 100%');
+  const s = cpSpots.find(k => k.kind === 'machine' && k.mid === m.id);
+  if(!s) return;
+  const sp = liftSprite(s, '50% 100%');
   play(sp, [{transform:'translateY(0)'}, {transform:'translateY(-12%)', offset:.35}, {transform:'translateY(0)', offset:.7},
-            {transform:'translateY(-4%)', offset:.85}, {transform:'translateY(0)'}], {duration:450}).then(() => sp.remove());
+            {transform:'translateY(-4%)', offset:.85}, {transform:'translateY(0)'}], {duration:450}).then(() => sp.done());
 }
 
 /* =====================================================================

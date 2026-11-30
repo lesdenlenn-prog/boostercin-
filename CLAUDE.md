@@ -308,6 +308,32 @@ Objectif : comptes Supabase, tirage et économie côté serveur, client en lectu
        de 4 scénarios construits sur le serveur (arcade avec un couloir par côté, salle avec couloirs à l'ouest, à l'est, au
        sud et le long de l'écran, couloirs de 1 / 2 / 3 cases en angle, 4 sols) aux zooms ×2 à ×4, densités 1 à 3 ; aucun
        pixel dans les cases vides (fond + grille seulement) ; chaque pièce redessinée seule = mêmes pixels dans ses cases.
+   - **K3** (à tester) : salles de projection × 2 (tailles déjà côté serveur depuis K1). Décor `projection` : estrade en bois
+     au pied de l'écran ; écran dans la plus grande partie libre du mur du fond (rideaux plissés de 9 px, lambrequin doré,
+     cadre) ; faisceau adouci.
+     - **Échelle commune** (commentaire en tête du décor dans `cpRender`) : 1 case = 16 px = la place d'une personne
+       debout (personnage ≈ 10 × 24 px) ; un meuble posé sur une case fait au plus 14 px de large (borne 12 × 24, frigo
+       12 × 22, fauteuil 12 × 13, pop-corn 16 × 30, plante 8 × 18 ; comptoir ≈ 18 px de haut). Fauteuils : un par case,
+       colonnes 2 à w − 3 (allées le long des murs), rangées 3 à h − 3 (estrade devant, allée au fond), allée centrale
+       d'une case (balisée) dès 10 cases de large. Le nombre de fauteuils n'entre pas dans les revenus (taille × rareté).
+     - **Calques** : le plan (`cpCanvas`) ne reçoit que sols, murs et décor fixe ; les objets animables (`obj(kind, x, y,
+       w, h, draw)` : affiches, tableau, plantes, machine à pop-corn, frigo, comptoirs du guichet et de la boutique avec
+       ce qui est posé dessus, bornes d'arcade) sont dessinés sur `#cpObj` (au-dessus, même taille), dans l'ordre du
+       dessin, chacun découpé à sa pièce (`cpPaint` : redessine un objet avec `painting` = vrai, sur n'importe quel
+       contexte). Animation (`liftSprite`) : l'objet seul sur fond transparent, retiré de son calque pendant l'animation
+       (`objRedraw` efface son rectangle et redessine les voisins), remis à la fin (`sprite.done()`). Le sol et les murs
+       ne bougent jamais. Tout nouvel objet animable doit passer par `obj()`.
+     - Affiche : `spot('screen', …, {poster})` → `<canvas class="fx-poster">` dans `#cpFx`, à 4 × la résolution du plan
+       (très légèrement pixelisée), affiche TMDB `w185` chargée en `crossOrigin = 'anonymous'` (TMDB répond
+       `Access-Control-Allow-Origin: *`), entière, centrée ; le reste de l'écran = dégradé horizontal de 3 couleurs
+       dominantes (`posterColors` : affiche réduite à 24 × 36, couleurs regroupées par 16 niveaux, vives favorisées, assez
+       différentes ; assombries), halo radial par-dessus + `box-shadow`. Dégradé neutre tant que l'affiche n'est pas là ou
+       si ses pixels sont illisibles (rechargée alors sans crossOrigin). Cache `posterCache` par affiche. L'écran n'est pas
+       un élément de décor touchable (toucher la salle ouvre toujours le choix du film).
+     - Vérifié : captures des 3 tailles de salle à côté d'une arcade (zooms ×2 / ×3, densités 2 / 3), animation figée à
+       mi-course (affiche, pop-corn, comptoir) ; contrôles : cases vides intactes (plan + objets), chaque pièce redessinée
+       seule = mêmes pixels (plan + objets), objet animé : sol inchangé, sprite à fond transparent, objet remis à
+       l'identique.
 
 ### Décisions
 - Collections localStorage existantes : on repart de zéro, pas d'import.
