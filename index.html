@@ -5248,6 +5248,43 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
   const spot = (kind, x, y, w, h, extra = {}) => { if(!painting) cpSpots.push({kind, x, y, w, h, room: curRoom && curRoom.id, ...extra}); };
   const obj = (kind, x, y, w, h, draw, extra = {}) =>
     cpSpots.push({kind, x: x - 2, y: y - 2, w: w + 4, h: h + 4, room: curRoom && curRoom.id, clip: curP, draw, ...extra});
+  // PASSAGES (K5) : la case juste devant chaque porte reste libre, dans toutes les pièces meublées (même règle que le
+  // serveur, _cine_passage : n → rangée 2, s → rangée h − 2, w → colonne 1, e → colonne w − 2). Le mobilier posé au sol
+  // dont le pied tombe sur un passage n'est pas dessiné ; un comptoir est coupé autour.
+  let curPass = new Set();                                    // cases (absolues) des passages de la pièce en cours
+  const passCells = r => {
+    const s = new Set();
+    for(const d of r.doors || []){
+      if(d.at === undefined) continue;
+      for(let k = 0; k < d.len; k++){
+        const [x, y] = d.side === 'n' ? [r.x + d.at + k, r.y + 2] : d.side === 's' ? [r.x + d.at + k, r.y + r.h - 2]
+                     : d.side === 'w' ? [r.x + 1, r.y + d.at + k] : [r.x + r.w - 2, r.y + d.at + k];
+        s.add(x + ',' + y);
+      }
+    }
+    return s;
+  };
+  const inPass = (px, py) => curPass.has(Math.floor(px / T) + ',' + Math.floor(py / T));
+  const footFree = (x0, x1, foot) => { for(let x = x0; x < x1; x += 4) if(inPass(x, foot - 2)) return false; return !inPass(x1 - 1, foot - 2); };
+  // tranches [a, b[ d'une bande horizontale (x0..x1, y0..y1) qui mord sur un passage (au moins 7 px de haut), marge 2 px
+  const passSpans = (x0, x1, y0, y1) => {
+    const s = [];
+    for(const k of curPass){
+      const [cx, cy] = k.split(',').map(Number);
+      if(Math.min((cy + 1) * T, y1) - Math.max(cy * T, y0) >= 7 && (cx + 1) * T > x0 && cx * T < x1) s.push([cx * T - 2, (cx + 1) * T + 2]);
+    }
+    return s;
+  };
+  // comptoir coupé autour des passages : morceaux d'au moins 24 px ; un objet posé dessus ne reste que s'il est sur un morceau
+  const deskParts = (x, y, w) => pieces(x, x + w, passSpans(x, x + w, y, y + 21)).filter(([a, b]) => b - a >= 24);
+  // objet posé sur un comptoir coupé : à sa place s'il tient sur un morceau, sinon glissé sur le morceau le plus proche ;
+  // used = positions déjà prises (pas deux objets l'un sur l'autre) ; null s'il n'y a plus de place
+  const placeOn = (parts, x, w, used) => {
+    const fits = p => parts.some(([a, b]) => p >= a + 2 && p + w <= b - 2) && !used.some(([u, uw]) => p < u + uw + 1 && u < p + w + 1);
+    for(let d = 0; d < 120; d++) for(const p of d ? [x - d, x + d] : [x]) if(fits(p)){ used.push([p, w]); return p; }
+    return null;
+  };
+  const putOn = (parts, used, x, w, draw) => { const p = placeOn(parts, x, w, used); if(p !== null) draw(p); };
 
   // --- Hors plan : aplat violet sombre et léger quadrillage (le trait appartient à la case qui commence là)
   R(0, 0, CPX.W, CPX.H, CPC.void);
@@ -5377,6 +5414,7 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
   }
   function ropeV(x, y1, y2){ for(let y = y1; y < y2; y++){ R(x, y, 1, 1, CPC.rope); R(x + 1, y, 1, 1, CPC.ropeLo); } }
   function plant(x, y){                                                    // plante en pot (pied au point x, y)
+    if(!painting && !footFree(x, x + 8, y)) return;                      // passage devant une porte : pas de plante
     if(!painting) return obj('plant', x - 1, y - 18, 10, 20, () => plant(x, y));
     shade(x - 1, y - 1, 10, 2, .3);
     R(x, y - 6, 8, 6, '#b5653a'); R(x, y - 6, 8, 1, '#d27f4c'); R(x + 1, y - 1, 6, 1, '#8c4a27'); out(x, y - 6, 8, 6);
@@ -5385,6 +5423,7 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
     R(x + 4, y - 16, 1, 1, '#8fd18f'); R(x + 1, y - 13, 1, 1, '#8fd18f');
   }
   function popcornMachine(x, y){                                           // machine à pop-corn (pied au point x, y)
+    if(!painting && !footFree(x, x + 16, y)) return;
     if(!painting) return obj('popcorn', x - 1, y - 30, 18, 34, () => popcornMachine(x, y));
     shade(x - 1, y, 18, 3, .32);
     R(x, y - 14, 16, 14, '#b8282f'); for(let i = 2; i < 16; i += 4) R(x + i, y - 14, 2, 14, '#e9e1d6');
@@ -5440,6 +5479,7 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
   }
   function jar(x, y){ R(x, y - 6, 5, 6, '#cfeaf3'); R(x + 1, y - 4, 3, 3, ['#ff5c8a', '#ffd23f', '#5cd6ff'][(x >> 3) % 3]); R(x, y - 7, 5, 1, '#e0473f'); out(x, y - 7, 5, 7); }
   function fridge(x, foot){                                               // frigo vitré de boissons
+    if(!painting && !footFree(x, x + 12, foot)) return;
     if(!painting) return obj('bounce', x - 1, foot - 22, 14, 25, () => fridge(x, foot));
     shade(x - 1, foot, 14, 2, .3);
     R(x, foot - 22, 12, 22, '#d9dde3'); R(x + 1, foot - 21, 10, 18, '#9fd6ef');
@@ -5457,10 +5497,13 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
       popcornMachine(F.x + 3, F.y + 30);
       plant(F.x + F.w - 11, F.y + 22);
       const posts = [F.y + 36, F.y + 70, F.y + 104];
-      posts.forEach((yy, i) => {
-        post(rx - 6, yy); post(rx + rw + 4, yy);
-        if(i < posts.length - 1){ ropeV(rx - 5, yy - 8, posts[i + 1] - 8); ropeV(rx + rw + 5, yy - 8, posts[i + 1] - 8); }
-      });
+      for(const [px, rpx] of [[rx - 6, rx - 5], [rx + rw + 4, rx + rw + 5]]){
+        const keep = posts.map(yy => !inPass(px, yy - 2) && !inPass(px + 2, yy - 2));
+        posts.forEach((yy, i) => {
+          if(keep[i]) post(px, yy);
+          if(i < posts.length - 1 && keep[i] && keep[i + 1]) ropeV(rpx, yy - 8, posts[i + 1] - 8);
+        });
+      }
       plant(F.x + 2, F.y + F.h - 1); plant(F.x + F.w - 10, F.y + F.h - 1);
     },
     box_office(z){
@@ -5472,13 +5515,18 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
       const cy = F.y + 8, cw = F.w - 16;
       theatre(F.x, cy + 18, F.w, F.y + F.h - cy - 18);                      // moquette devant le comptoir
       // comptoir et ce qui est posé dessus : un seul objet (il bouge en bloc)
-      obj('register', F.x + 8, cy - 10, cw, 31, () => {
-        counter(F.x + 8, cy, cw);
-        register(F.x + 28, cy + 4); tickets(F.x + 50, cy + 4); bucket(F.x + 66, cy + 4); bucket(F.x + 74, cy + 4);
+      const parts = deskParts(F.x + 8, cy, cw);
+      if(parts.length) obj('register', parts[0][0], cy - 10, parts[parts.length - 1][1] - parts[0][0], 31, () => {
+        for(const [a, b] of parts) counter(a, cy, b - a);
+        const used = [];
+        putOn(parts, used, F.x + 28, 12, x => register(x, cy + 4)); putOn(parts, used, F.x + 50, 10, x => tickets(x, cy + 4));
+        putOn(parts, used, F.x + 66, 6, x => bucket(x, cy + 4)); putOn(parts, used, F.x + 74, 6, x => bucket(x, cy + 4));
       });
-      const q1 = cy + 34, q2 = cy + 52, qx = [F.x + 16, F.x + 42, F.x + 68, F.x + 94];
-      qx.forEach((x, i) => { post(x, q1); if(i) rope(qx[i - 1], x, q1 - 9); });
-      qx.slice(1).forEach((x, i, a) => { post(x, q2); if(i) rope(a[i - 1], x, q2 - 9); });
+      const q1 = cy + 34, q2 = cy + 52;
+      for(const [qy, qx] of [[q1, [F.x + 16, F.x + 42, F.x + 68, F.x + 94]], [q2, [F.x + 42, F.x + 68, F.x + 94]]]){
+        const keep = qx.map(x => !inPass(x, qy - 2) && !inPass(x + 2, qy - 2));
+        qx.forEach((x, i) => { if(keep[i]) post(x, qy); if(i && keep[i] && keep[i - 1]) rope(qx[i - 1], x, qy - 9); });
+      }
       plant(F.x + F.w - 10, F.y + F.h - 1);
     },
     // --- Pièces construites par le joueur (J5) : mobilier selon le type ; r = pièce (film, machines)
@@ -5512,7 +5560,7 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
       const {P} = z, W = Math.round(P.w / T), H = Math.round(P.h / T), aisle = W >= 10 ? W >> 1 : -1;
       for(let row = 3; row <= H - 3; row++){
         for(let col = 2; col <= W - 3; col++){
-          if(col === aisle) continue;
+          if(col === aisle || curPass.has((Math.round(P.x / T) + col) + ',' + (Math.round(P.y / T) + row))) continue;
           const x = P.x + col * T + 2, y = P.y + row * T + 1;
           shade(x, y + 13, 12, 2, .3);
           R(x - 1, y + 3, 2, 7, '#5a1219'); R(x + 11, y + 3, 2, 7, '#5a1219');             // accoudoirs
@@ -5564,6 +5612,7 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
       if(F.h >= 26){                                                      // cabines contre la façade
         const y0 = F.y + F.h - 20;
         for(let x = F.x + 3; x + 14 <= F.x + F.w - 2; x += 15){
+          if(!footFree(x, x + 15, y0 + 20) || !footFree(x, x + 15, y0 + 6)) continue;     // passage devant une porte
           shade(x, y0 + 20, 15, 1, .3);
           R(x, y0, 1, 20, '#6f8fa6'); R(x + 14, y0, 1, 20, '#6f8fa6'); R(x, y0, 15, 1, '#4d6b80');
           R(x + 1, y0 + 2, 13, 16, '#7fb3d5'); R(x + 1, y0 + 2, 13, 1, '#a6cde6'); R(x + 11, y0 + 9, 1, 2, '#2b3d4a');
@@ -5571,17 +5620,22 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
       }
     },
     snacks(z, r){                                                         // carrelage crème, enseigne, comptoir, frigo, pop-corn
-      const {F, Wl} = z;
+      const {F, Wl, P} = z;
       for(let y = F.y; y < F.y + F.h; y += 8) for(let x = F.x; x < F.x + F.w; x += 8)
         R(x, y, Math.min(8, F.x + F.w - x), Math.min(8, F.y + F.h - y), ((x - F.x) / 8 + (y - F.y) / 8) % 2 ? '#f1dfc0' : '#d9b98c');
       neon('SNACKS', Wl.x + (Wl.w >> 1), Wl.y + 8, cpTextW('SNACKS', 2) <= Wl.w - 14 ? 2 : 1, '#ffd23f', '#ff8a00');
-      const cy = F.y + 3, cw = F.w - 10;
-      obj('candy', F.x + 5, cy - 10, cw, 31, () => {
-        counter(F.x + 5, cy, cw);
-        bucket(F.x + 9, cy + 4); jar(F.x + 18, cy + 4); jar(F.x + 25, cy + 4);
-        if(cw > 40) tickets(F.x + cw - 8, cy + 4);
+      // porte au nord : le comptoir (collé au mur du fond) descend d'une case pour laisser le passage
+      const north = [...curPass].some(k => +k.split(',')[1] === Math.round(P.y / T) + 2);
+      const cy = F.y + 3 + (north ? T : 0), cw = F.w - 10;
+      const parts = deskParts(F.x + 5, cy, cw);
+      if(parts.length) obj('candy', parts[0][0], cy - 10, parts[parts.length - 1][1] - parts[0][0], 31, () => {
+        for(const [a, b] of parts) counter(a, cy, b - a);
+        const used = [];
+        putOn(parts, used, F.x + 9, 6, x => bucket(x, cy + 4)); putOn(parts, used, F.x + 18, 5, x => jar(x, cy + 4));
+        putOn(parts, used, F.x + 25, 5, x => jar(x, cy + 4));
+        if(cw > 40) putOn(parts, used, F.x + cw - 8, 10, x => tickets(x, cy + 4));
       });
-      if(F.h >= 34){ popcornMachine(F.x + 3, F.y + F.h - 2); if(F.w >= 44) fridge(F.x + F.w - 15, F.y + F.h - 2); }
+      if(F.h >= 34 + (north ? T + 4 : 0)){ popcornMachine(F.x + 3, F.y + F.h - 2); if(F.w >= 44) fridge(F.x + F.w - 15, F.y + F.h - 2); }
     },
   };
   const MAT = {                                                            // paillasson d'une porte de façade (hall : « ENTRÉE »)
@@ -5699,7 +5753,7 @@ function cpRender(cv, ocv = cpObj){                          // cv : sols et mur
     shade(F.x, F.y, F.w, 2, .28); shade(F.x, F.y + 2, F.w, 2, .16); shade(F.x, F.y + 4, F.w, 3, .07);   // pied du mur du fond
     for(const [a, b] of pieces(F.y - P.y, F.y + F.h - P.y, doors.w)) shade(F.x, P.y + a, 2, b - a, .12);
     for(const [a, b] of pieces(F.y - P.y, F.y + F.h - P.y, doors.e)) shade(F.x + F.w - 2, P.y + a, 2, b - a, .08);
-    curRoom = r; curP = P;
+    curRoom = r; curP = P; curPass = passCells(r);
     wallDoors = doors.n.map(([a, b]) => [P.x + a, P.x + b]);
     (DECOR[r.type] || (() => {}))(z, r);
     // dessus du mur du fond (continu : la porte du nord est une ouverture dans le mur, pas un trou dans le plan)
@@ -6463,8 +6517,19 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && trace && cu
    (cine_buy_machine / cine_move_machine revérifient tout). Autres pièces : une bulle rappelle leur rôle. */
 let arc = null;                       // mode Arcade : {id, mode:'idle' | 'buy' | 'move', sel: id de la machine choisie}
 const roomAt = cellOwner;                                                // pièce ou couloir qui occupe la case
-const arcFloor = (r, x, y) => x >= 1 && x < r.w - 1 && y >= 2 && y < r.h - 1;     // sol où poser une machine (comme le serveur)
-const arcMax = r => (r.w - 2) * (r.h - 3);
+// Passage devant une porte et emplacement de machine (copies exactes de _cine_passage et _cine_slot) ; coordonnées
+// relatives à la salle. Le maximum de machines est celui que calcule le serveur (max de la taille, sans dépasser les
+// emplacements).
+function arcPassage(r, x, y){
+  return (r.doors || []).some(d => d.at !== undefined && (
+    d.side === 'n' ? y === 2 && x >= d.at && x < d.at + d.len :
+    d.side === 's' ? y === r.h - 2 && x >= d.at && x < d.at + d.len :
+    d.side === 'w' ? x === 1 && y >= d.at && y < d.at + d.len :
+    d.side === 'e' && x === r.w - 2 && y >= d.at && y < d.at + d.len));
+}
+const arcFloor = (r, x, y) => x >= 1 && x < r.w - 1 && y >= 2 && y < r.h - 1;
+const arcSlot = (r, x, y) => arcFloor(r, x, y) && !arcPassage(r, x, y);
+const arcMax = r => r.max_machines ?? (r.w - 2) * (r.h - 3);
 
 function roomTap(r, cx, cy){
   if(r.built === false) return;                                            // chantier : son étiquette porte « Finir »
@@ -6525,6 +6590,7 @@ async function arcCell(r, x, y){
     renderArcBar(); cpDrawOverlay(); return;
   }
   if(!arcFloor(r, x, y)){ cineTip('Les machines se posent sur le sol de la salle.'); return; }
+  if(arcPassage(r, x, y)){ cineTip('Cette case reste libre : c\'est le passage devant une porte.'); return; }
   if(arc.mode === 'buy'){
     const res = await cineCall('cine_buy_machine', {p_room:r.id, p_x:x, p_y:y});
     if(arc){ if(res && res.ok) arc.mode = 'idle'; renderArcBar(); cpDrawOverlay(); }
@@ -6554,8 +6620,14 @@ function drawArcOverlay(g){
   const T = CPX.T, X = r.x * T, Y = r.y * T;
   g.fillStyle = 'rgba(246,196,83,.9)';
   g.fillRect(X, Y, r.w * T, 2); g.fillRect(X, Y + r.h * T - 2, r.w * T, 2); g.fillRect(X, Y, 2, r.h * T); g.fillRect(X + r.w * T - 2, Y, 2, r.h * T);
+  for(let y = 2; y < r.h - 1; y++) for(let x = 1; x < r.w - 1; x++){       // passages : bande dorée hachurée
+    if(!arcPassage(r, x, y)) continue;
+    g.fillStyle = 'rgba(246,196,83,.22)'; g.fillRect(X + x * T + 1, Y + y * T + 1, T - 2, T - 2);
+    g.fillStyle = 'rgba(246,196,83,.75)';
+    for(let k = 0; k < T - 2; k += 4) g.fillRect(X + x * T + 1 + k, Y + y * T + T - 3 - k, 2, 2);
+  }
   if(arc.mode !== 'idle') for(let y = 2; y < r.h - 1; y++) for(let x = 1; x < r.w - 1; x++){
-    if(r.machines.some(m => m.x === x && m.y === y)) continue;
+    if(!arcSlot(r, x, y) || r.machines.some(m => m.x === x && m.y === y)) continue;
     // marque dans la moitié haute de la case : le haut d'une borne posée juste en dessous déborde sur la moitié basse
     g.fillStyle = 'rgba(70,217,138,.45)'; g.fillRect(X + x * T + 2, Y + y * T + 1, T - 4, 7);
     g.fillStyle = 'rgba(189,247,212,.95)'; g.fillRect(X + x * T + 6, Y + y * T + 3, 4, 3);

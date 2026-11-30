@@ -366,6 +366,22 @@ Objectif : comptes Supabase, tirage et économie côté serveur, client en lectu
      - Message de refus : `#cineErr` sorti du bloc de la caisse (qui est masqué pendant le tracé, l'aperçu et le mode
        Arcade) → visible dans tous les modes, au-dessus des barres ; `frErr` : une erreur technique en anglais devient
        « L'action n'a pas pu se faire (erreur du serveur)… » (détail dans la console), les refus du serveur restent tels quels.
+   - **K5** (à tester) : passages devant les portes, côté client (le serveur les applique aux machines depuis K1).
+     - Dessin (`cpRender`) : `passCells(r)` = cases absolues devant les portes de la pièce (même règle que
+       `_cine_passage`), `curPass` pour la pièce en cours. Mobilier posé au sol dont le pied tombe sur un passage
+       (`footFree`) : pas dessiné — plantes, machine à pop-corn, frigo, poteaux à cordon du hall et de la file du guichet
+       (cordon seulement entre deux poteaux gardés), cabines des toilettes, fauteuils. Comptoirs (guichet, boutique) coupés
+       autour des passages (`passSpans` : une case compte si le comptoir y mord d'au moins 7 px ; `deskParts` : morceaux
+       d'au moins 24 px) ; objets posés dessus glissés sur le morceau libre le plus proche (`placeOn` / `putOn`) ; porte au
+       nord de la boutique : le comptoir descend d'une case. Conséquence visible sur la base : le comptoir du guichet commence
+       après le passage de la porte du hall, le 1er poteau de la file est retiré ; dans le hall, les poteaux devant la
+       porte du guichet sont retirés.
+     - Mode Arcade : `arcPassage` / `arcSlot` = copies exactes de `_cine_passage` / `_cine_slot` ; passages montrés en
+       bande dorée hachurée ; cases libres (achat, déplacement) = emplacements seulement ; maximum = `max_machines` du
+       serveur ; toucher un passage : « Cette case reste libre : c'est le passage devant une porte. »
+     - Vérifié : `cinema_rules.mjs` compare aussi les emplacements de machines case par case (arcade avec portes à l'ouest
+       et au nord : 49 / 49 identiques) ; scénario « portes devant le mobilier » (boutique ouverte par le haut, toilettes
+       par le bas, guichet à 4 portes, arcade) ; contrôles de débordement et d'animation sur 5 scénarios, 0 écart.
 
 ### Décisions
 - Collections localStorage existantes : on repart de zéro, pas d'import.

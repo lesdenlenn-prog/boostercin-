@@ -39,6 +39,7 @@ try {
   const two = []; for (let x = 25; x < 32; x++) for (let y = 28; y < 30; y++) two.push([x, y]);
   await build('cine_build_corridor', [JSON.stringify(two), 'marble']);                                 // 2 cases de large, raccordé
   await build('cine_build_room', ['arcade', 'S', 30, 30, false]);
+  await build('cine_build_corridor', [JSON.stringify([[32, 29], [33, 29], [34, 29]]), 'parquet']);     // 2e porte de l'arcade, par le haut
   const st = await as('cine_get_state');
   const rooms = st.rooms.map(r => ({ id: r.id, type: r.type, x: r.x, y: r.y, w: r.w, h: r.h, built: r.built, cells: r.cells || null }));
   const types = st.offers.filter(o => o.type !== 'corridor');
@@ -102,5 +103,21 @@ try {
     same ? (ok++, cok++) : ko++;
   }
   console.log(`couloirs : ${cok} identiques (dont ${cvalid} valides, portes comparées)`);
+
+  // --- emplacements de machines : arcPassage / arcSlot (client) contre cine_buy_machine (serveur), case par case,
+  //     sur une arcade qui a des portes (couloirs à l'ouest et au nord)
+  const slot = new Function(`${part('// Passage devant une porte et emplacement de machine', 'const arcMax')}; return arcSlot;`)();
+  const ar = (await as('cine_get_state')).rooms.find(r => r.type === 'arcade');
+  let sok = 0, slots = 0;
+  for (let y = 0; y < ar.h; y++) for (let x = 0; x < ar.w; x++) {
+    const taken = ar.machines.some(m => m.x === x && m.y === y), want = slot(ar, x, y) ? (taken ? 'cell_taken' : 'ok') : 'bad_cell';
+    await c.query('savepoint m');
+    const j = await as('cine_buy_machine', [ar.id, x, y]);
+    await c.query('rollback to savepoint m');
+    const got = j.ok ? 'ok' : j.reason;
+    if (want === 'ok') slots++;
+    got === want ? (ok++, sok++) : (ko++, console.log('ÉCART emplacement', x, y, 'client', want, 'serveur', got));
+  }
+  console.log(`emplacements de l'arcade : ${sok} / ${ar.w * ar.h} cases identiques (${slots} libres, portes : ${ar.doors.map(d => d.side + d.at + ':' + d.len).join(' ')})`);
 } catch (e) { ko++; console.log('ERREUR :', String(e.message).split(env.SUPABASE_DB_URL).join('[DB_URL]')); }
 finally { await c.query('rollback').catch(() => {}); await c.end(); console.log(`${ok} identiques (dont ${valid} places valides, porte comparée), ${ko} écarts — transaction annulée.`); }
