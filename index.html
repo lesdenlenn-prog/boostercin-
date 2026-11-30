@@ -185,6 +185,16 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold-hi);outlin
   background:linear-gradient(180deg,#46d98a,#1f9a57);color:#06301a;box-shadow:inset 0 0 0 1.5px #0b4728,0 3px 0 #0b4728}
 .gh-go small{display:flex;align-items:center;gap:3px;font-size:.72rem}
 .gh-go svg{width:15px;height:15px}
+.tr-opts{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.tr-seg{display:flex;gap:3px;padding:3px;border-radius:11px;background:rgba(0,0,0,.35)}
+.tr-seg button{min-width:34px;height:32px;padding:0 6px;border:0;border-radius:8px;background:transparent;color:#e9d6cf;font-weight:800;font-size:.9rem}
+.tr-seg button[aria-pressed="true"]{background:#5a1620;color:#fff1c4;box-shadow:inset 0 0 0 1.5px rgba(246,196,83,.6)}
+.gh-btn:disabled{opacity:.45}
+.sw{display:block;width:18px;height:18px;margin:auto;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.sw-parquet{background:repeating-linear-gradient(0deg,#c99a61 0 4px,#8d6339 4px 5px)}
+.sw-carpet{background:radial-gradient(circle,#e2b04f 0 2px,transparent 2.5px) #a8323a}
+.sw-tiles{background:conic-gradient(#e8dcc6 25%,#7a2a33 0 50%,#e8dcc6 0 75%,#7a2a33 0) 0 0/9px 9px}
+.sw-marble{background:linear-gradient(135deg,#e6e1d8 40%,#bdb3a4 46%,#e6e1d8 52%)}
 .gh-go.no{background:#3a2a2c;color:#c9b3ae;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.12),0 3px 0 rgba(0,0,0,.4)}
 /* colonne de boutons ronds, à droite sous les compteurs */
 .cine-side{right:10px;top:calc(env(safe-area-inset-top,0px) + 92px);display:flex;flex-direction:column;gap:10px}
@@ -223,7 +233,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold-hi);outlin
 .cc-rate{font-size:.72rem;font-weight:700;color:rgba(255,227,218,.8);white-space:nowrap;font-variant-numeric:tabular-nums}
 .cc-float{position:absolute;left:50%;top:0;z-index:2;pointer-events:none;font-weight:800;font-size:1.3rem;color:#8af5b9;
   text-shadow:0 2px 6px rgba(0,0,0,.6);white-space:nowrap}
-.cine-err{margin:0;max-width:300px;padding:6px 12px;border-radius:12px;background:rgba(20,4,8,.9);
+.cine-err{left:50%;bottom:calc(var(--bar) + 176px);z-index:8;transform:translateX(-50%);width:max-content;
+  margin:0;max-width:min(300px,calc(100% - 32px));padding:6px 12px;border-radius:12px;background:rgba(20,4,8,.9);
   font-size:.82rem;font-weight:700;color:#ffb3a3;text-align:center;box-shadow:inset 0 0 0 1px rgba(255,140,120,.4)}
 .cine-err[hidden]{display:none}
 /* panneau « Mes pièces » : feuille qui monte du bas, au-dessus de la caisse */
@@ -1725,9 +1736,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold-hi);outlin
         <button class="cside-btn adm admin-only" id="cineReset" type="button" hidden aria-label="Admin : revenir à la base" title="Revenir à la base">↺</button>
       </div>
       <p class="cine-ui cine-tip" id="cineTip" role="status"></p>
+      <!-- message de refus : hors de la caisse, pour rester visible pendant le tracé, l'aperçu ou le mode Arcade -->
+      <p class="cine-ui cine-err" id="cineErr" role="alert" hidden></p>
       <!-- caisse flottante -->
       <div class="cine-ui cine-bottom">
-        <p class="cine-err" id="cineErr" role="alert" hidden></p>
         <button class="cine-collect" id="cineCollect" type="button" disabled>
           <span class="cc-ring" aria-hidden="true">
             <svg viewBox="0 0 48 48"><circle class="bg" cx="24" cy="24" r="21"/><circle class="fg" id="cineRing" cx="24" cy="24" r="21"/></svg>
@@ -1766,6 +1778,23 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold-hi);outlin
           <button class="gh-btn" id="ghRot" type="button" aria-label="Pivoter">⟳</button>
           <button class="gh-btn" id="ghNext" type="button">▶</button>
           <button class="gh-btn gh-go" id="ghGo" type="button">Construire</button>
+        </div>
+      </div>
+      <!-- Tracé d'un couloir : largeur, sol, annuler la dernière case, construire -->
+      <div class="cine-ui cine-ghost" id="cineTraceBar" hidden>
+        <p class="gh-info" style="margin:0"><b id="trName">Couloir</b><span id="trMsg"></span></p>
+        <div class="tr-opts">
+          <div class="tr-seg" role="group" aria-label="Largeur du couloir">
+            <button type="button" data-tw="1" aria-label="1 case de large">1</button><button type="button" data-tw="2" aria-label="2 cases de large">2</button><button type="button" data-tw="3" aria-label="3 cases de large">3</button>
+          </div>
+          <div class="tr-seg" role="group" aria-label="Sol du couloir">
+            <button type="button" data-tf="parquet" aria-label="Parquet"><i class="sw sw-parquet"></i></button><button type="button" data-tf="carpet" aria-label="Moquette rouge"><i class="sw sw-carpet"></i></button><button type="button" data-tf="tiles" aria-label="Carrelage damier"><i class="sw sw-tiles"></i></button><button type="button" data-tf="marble" aria-label="Marbre"><i class="sw sw-marble"></i></button>
+          </div>
+        </div>
+        <div class="gh-row">
+          <button class="gh-btn" id="trCancel" type="button" aria-label="Annuler le couloir">✕</button>
+          <button class="gh-btn" id="trUndo" type="button" aria-label="Effacer la dernière case">↶</button>
+          <button class="gh-btn gh-go" id="trGo" type="button">Construire</button>
         </div>
       </div>
       <!-- Mode Arcade : acheter une machine et la poser, ou déplacer une machine -->
@@ -4783,7 +4812,16 @@ const fmtMin = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' '
 const TICKET_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#ticket"/></svg>';
 const GEM_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#gem"/></svg>';
 let cineErrT = 0;
+// Message montré au joueur, toujours en français : les refus et exceptions du serveur le sont déjà ; une erreur technique
+// inattendue (en anglais, ex. de PostgREST) devient un message générique, et le détail part dans la console.
+const FR_ERR = /[éèêàùçôÉ]|^(Connexion|Profil|Pièce|Salle|Machine|Ce film|Tracé|Sol|Montant|Position|Réservé|L'arcade|Cinéma|Impossible|Il te manque|Une |La |Le |Les |Aucun)/;
+function frErr(msg){
+  if(!msg || FR_ERR.test(msg)) return msg;
+  console.warn('Cinéma, erreur du serveur :', msg);
+  return 'L\'action n\'a pas pu se faire (erreur du serveur). Réessaie dans un instant.';
+}
 function showCineErr(msg){
+  msg = frErr(msg);
   cineErr.textContent = msg || ''; cineErr.hidden = !msg;
   clearTimeout(cineErrT); if(msg) cineErrT = setTimeout(() => { cineErr.hidden = true; }, 5000);
 }
@@ -4834,6 +4872,7 @@ function applyCinema(st, {bump = false} = {}){
   renderPlanTags(prev);
   renderCineRooms();
   if(arc){ renderArcBar(); cpDrawOverlay(); }
+  if(trace){ renderTraceBar(); cpDrawOverlay(); }
   if(payOpen && payModal.dataset.ctx === 'cine' && !st.build) closePayPopup();   // chantier fini entre-temps
   tickCinema();
 }
@@ -4894,7 +4933,7 @@ async function cineCall(fn, args, {bump = false} = {}){
     applyCinema(r.state || r, {bump});
     showCineErr(r.ok === false ? r.message : '');
     return r;
-  }catch(err){ showCineErr(err.message); return null; }
+  }catch(err){ showCineErr(err.message || 'Erreur du serveur. Réessaie dans un instant.'); return null; }
   finally{ cineBusy = false; tickCinema(); }
 }
 
@@ -5842,6 +5881,7 @@ window.addEventListener('resize', () => { if(cpv.ready && (window.devicePixelRat
 (function cpGestures(){
   const pts = new Map();
   let drag = null, pinch = null, tap = null;          // tap : appui en cours qui n'a pas (encore) glissé
+  let traceId = null;                                  // doigt qui trace un couloir
   const rel = p => { const r = cpPlan.getBoundingClientRect(); return {x:p.x - r.left, y:p.y - r.top}; };
   const two = () => { const [a, b] = [...pts.values()]; return {d:Math.hypot(a.x - b.x, a.y - b.y), m:rel({x:(a.x + b.x) / 2, y:(a.y + b.y) / 2})}; };
   const startDrag = p => { drag = {dx:p.x - cpv.x, dy:p.y - cpv.y}; };
@@ -5849,18 +5889,21 @@ window.addEventListener('resize', () => { if(cpv.ready && (window.devicePixelRat
     if(!cpv.ready || e.target.closest('.cp-fin')) return;      // bouton posé sur le plan : clic normal
     cpPlan.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if(pts.size === 1 && trace && traceStart(e.clientX, e.clientY)){ traceId = e.pointerId; drag = null; tap = null; return; }
     if(pts.size === 1){ startDrag({x:e.clientX, y:e.clientY}); cpPlan.classList.add('grabbing'); tap = {id:e.pointerId, x:e.clientX, y:e.clientY}; }
-    else if(pts.size === 2){ drag = null; pinch = {d:two().d, lv:cpv.lv}; tap = null; }
+    else if(pts.size === 2){ drag = null; pinch = {d:two().d, lv:cpv.lv}; tap = null; traceId = null; }
   });
   cpPlan.addEventListener('pointermove', e => {
     if(!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if(traceId === e.pointerId){ traceMove(e.clientX, e.clientY); return; }
     if(tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 8) tap = null;
     if(pinch && pts.size >= 2){ const t = two(); cpZoom(pinch.lv * t.d / Math.max(1, pinch.d), t.m.x, t.m.y); }
     else if(drag){ cpv.x = e.clientX - drag.dx; cpv.y = e.clientY - drag.dy; cpPlace(); }
   });
   function up(e){
     if(!pts.delete(e.pointerId)) return;
+    if(traceId === e.pointerId) traceId = null;
     if(pts.size < 2) pinch = null;
     if(pts.size === 1) startDrag([...pts.values()][0]);     // un doigt reste posé : on continue de glisser avec lui
     if(!pts.size){ drag = null; cpPlan.classList.remove('grabbing'); }
@@ -5986,17 +6029,18 @@ function cpDrawOverlay(){
   for(const cv of [cpHl, cpGhostCv]){ if(cv.width !== CPX.W) cv.width = CPX.W; if(cv.height !== CPX.H) cv.height = CPX.H; }
   const h = cpHl.getContext('2d');
   h.clearRect(0, 0, CPX.W, CPX.H);
-  if(cineBuildMode || ghost){
+  if(cineBuildMode || ghost || (trace && !trace.path.length)){
     for(const s of cineSpots().values()){
       h.fillStyle = 'rgba(246,196,83,.30)'; h.fillRect(s.x * T + 1, s.y * T + 1, T - 1, T - 1);
       h.fillStyle = 'rgba(255,240,184,.85)';
       h.fillRect(s.x * T + 6, s.y * T + 6, 4, 4);
     }
   }
-  cpHl.classList.toggle('on', cineBuildMode && !ghost);
+  cpHl.classList.toggle('on', (cineBuildMode && !ghost) || (!!trace && !trace.path.length));
   const g = cpGhostCv.getContext('2d');
   g.clearRect(0, 0, CPX.W, CPX.H);
   if(arc) drawArcOverlay(g);
+  if(trace) drawTraceOverlay(g);
   if(!ghost) return;
   const r = ghostRect(ghost), c = cineCheck(r), ok = c.ok;
   const X = r.x * T, Y = r.y * T, W = r.w * T, H = r.h * T;
@@ -6017,7 +6061,7 @@ function cpDrawOverlay(){
 
 // --- Touché sur le plan (appelé par les gestes : appui court sans glisser)
 function cineTap(clientX, clientY){
-  if(!cine) return;
+  if(!cine || trace) return;
   const b = cpStage.getBoundingClientRect();
   const cx = Math.floor((clientX - b.left) / (b.width / cpGrid.cols)), cy = Math.floor((clientY - b.top) / (b.height / cpGrid.rows));
   if(cx < 0 || cy < 0 || cx >= cpGrid.cols || cy >= cpGrid.rows) return;
@@ -6051,6 +6095,7 @@ $('#cineBuild').addEventListener('click', () => {
   if(!cine) return;
   buzz(6);
   if(arc) closeArcade();
+  if(trace){ cancelTrace(); return; }
   if(ghost){ cancelGhost(); return; }
   if(cine.st.build && !cineBuildMode){ cineTip('Une construction est déjà en cours.'); return; }
   setBuildMode(!cineBuildMode);
@@ -6068,9 +6113,9 @@ const ROOM_ROLE = {
   arcade:     () => `1 machine offerte · +${fmtN(cine.st.machine_income)} / h par machine`,
   toilets:    () => 'Bonus de revenus pour tout le cinéma',
   snacks:     () => 'Bonus de revenus pour tout le cinéma',
-  corridor:   () => 'Relie et agrandit le bâtiment',
+  corridor:   () => 'Tracé libre, 1 à 3 cases de large, 4 sols',
 };
-const BUILD_TYPES = ['projection', 'arcade', 'toilets', 'snacks'];      // les couloirs se tracent (K4)
+const BUILD_TYPES = ['projection', 'arcade', 'toilets', 'snacks', 'corridor'];   // couloir : tracé au doigt
 const ROOM_FULL = {projection:'Salle de projection', arcade:'Salle d\'arcade', toilets:'Toilettes', snacks:'Boutique / snacks', corridor:'Couloir'};
 const buildSheet = $('#cineBuildSheet');
 let buildType = null;
@@ -6083,6 +6128,9 @@ function openBuildMenu(step){
     $('#cineBuildSub').textContent = 'Choisis le type de pièce';
     $('#cineBuildBack').hidden = true;
     box.innerHTML = BUILD_TYPES.map(t => {
+      if(t === 'corridor') return `<button class="bm-item" type="button" data-btype="corridor"><span class="rm-ico" aria-hidden="true">${ROOM_INFO[t].ico}</span>
+        <span class="rm-main"><b>${ROOM_FULL[t]}</b><span>${esc(ROOM_ROLE[t]())}</span></span>
+        <span class="bm-price"><span>${corLim().cost}${TICKET_ICO}/case</span></span></button>`;
       const from = Math.min(...cine.st.offers.filter(o => o.type === t).map(o => o.cost));
       return `<button class="bm-item" type="button" data-btype="${t}"><span class="rm-ico" aria-hidden="true">${ROOM_INFO[t].ico}</span>
         <span class="rm-main"><b>${ROOM_FULL[t]}</b><span>${esc(ROOM_ROLE[t]())}</span></span>
@@ -6115,6 +6163,7 @@ $('#cineBuildClose').addEventListener('click', () => { closeBuildMenu(); buildCe
 $('#cineBuildBack').addEventListener('click', () => openBuildMenu('type'));
 $('#cineBuildList').addEventListener('click', e => {
   const t = e.target.closest('[data-btype]'), s = e.target.closest('[data-bsize]');
+  if(t && t.dataset.btype === 'corridor'){ buzz(6); startTrace(buildCell); return; }
   if(t){ buzz(6); buildType = t.dataset.btype; openBuildMenu('size'); return; }
   if(s && buildCell){
     buzz(8);
@@ -6193,6 +6242,220 @@ function cpReveal(r){
   if(y0 < 90) cpv.y += 90 - y0; else if(y1 > vh) cpv.y -= Math.min(y1 - vh, y0 - 90);
   cpPlace();
 }
+
+/* ---------- Couloirs tracés au doigt (K4) ----------
+   Mode tracé : on choisit la largeur (1 à 3) et le sol, on pose le doigt sur une case en surbrillance (collée au bâtiment)
+   et on glisse : le tracé suit le doigt case par case, angles compris ; revenir sur la case précédente efface la dernière.
+   Un doigt posé ailleurs que sur le bout du tracé déplace le plan ; deux doigts zooment. Chaque case du tracé porte un
+   carré de largeur × largeur cases, placé pour ne pas mordre sur le bâtiment (décalage gardé tant qu'il reste libre).
+   Vert / rouge et portes dorées : corridorCheck, copie exacte des contrôles de cine_build_corridor (serveur). */
+let trace = null;                     // {w, floor, path:[{x, y, ox, oy}]}
+let traceW = 1, traceFloor = 'parquet';
+const FLOOR_NAME = {parquet:'Parquet', carpet:'Moquette rouge', tiles:'Carrelage damier', marble:'Marbre'};
+const corLim = () => (cine && cine.st.corridor) || {cost:5, seconds:20, min_seconds:60, max_cells:40, max_width:3};
+const fmtSec = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ' ' + String(s % 60).padStart(2, '0') + ' s' : ''}`;
+
+// Porte entre un couloir (ensemble de cases « x,y ») et une pièce construite o, vue depuis o (copie de _cine_corridor_door)
+function corridorDoor(set, o){
+  let best = null;
+  for(const sd of ['n', 's', 'e', 'w']){
+    const hor = sd === 'n' || sd === 's', lo = hor ? o.x + 1 : o.y + 2, hi = hor ? o.x + o.w - 1 : o.y + o.h - 1;
+    let run = 0, bl = 0, bs = 0;
+    for(let pos = lo; pos < hi; pos++){
+      const cx = sd === 'w' ? o.x - 1 : sd === 'e' ? o.x + o.w : pos, cy = sd === 'n' ? o.y - 1 : sd === 's' ? o.y + o.h : pos;
+      if(!(sd === 'n' && o.type === 'projection') && set.has(cx + ',' + cy)){ run++; if(run > bl){ bl = run; bs = pos - run + 1; } }
+      else run = 0;
+    }
+    if(bl >= 1 && (!best || bl > best.span)){
+      const len = Math.min(3, bl), st = bs + Math.floor((bl - len) / 2);
+      best = {side:sd, at: st - (hor ? o.x : o.y), len, span:bl};
+    }
+  }
+  return best;
+}
+// Contrôles de cine_build_corridor, dans le même ordre (le manque de billets est montré à part) :
+// {ok, reason, message, doors:[{room, side, at, len}], join}
+function corridorCheck(cells, lim = corLim()){
+  const n = cells.length, set = new Set(cells.map(([x, y]) => x + ',' + y));
+  if(n < 1 || set.size !== n) return {ok:false, reason:'bad_shape', message:'Le tracé du couloir est invalide.'};
+  if(n > lim.max_cells) return {ok:false, reason:'too_long', message:`Un couloir fait au plus ${lim.max_cells} cases.`};
+  if(cells.some(([x, y]) => x < 0 || y < 0 || x >= cpGrid.cols || y >= cpGrid.rows)) return {ok:false, reason:'out_of_grid', message:'Le couloir sort du terrain.'};
+  const first = [...cells].sort((a, b) => a[1] - b[1] || a[0] - b[0])[0], seen = new Set([first.join(',')]), todo = [first];
+  while(todo.length){
+    const [x, y] = todo.pop();
+    for(const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]){ const k = (x + dx) + ',' + (y + dy); if(set.has(k) && !seen.has(k)){ seen.add(k); todo.push([x + dx, y + dy]); } }
+  }
+  if(seen.size !== n) return {ok:false, reason:'bad_shape', message:'Les cases du couloir doivent se suivre.'};
+  const mw = lim.max_width;
+  for(const [x, y] of cells){
+    let full = true;
+    for(let j = 0; j <= mw && full; j++) for(let i = 0; i <= mw && full; i++) if(!set.has((x + i) + ',' + (y + j))) full = false;
+    if(full) return {ok:false, reason:'too_wide', message:`Un couloir fait au plus ${mw} cases de large.`};
+  }
+  if(cells.some(([x, y]) => cellTaken(x, y))) return {ok:false, reason:'overlap', message:'La place est déjà prise.'};
+  const join = cells.some(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+    const o = cellOwner(x + dx, y + dy); return o && o.type === 'corridor' && o.built !== false; }));
+  const doors = [];
+  for(const o of [...cpRooms].filter(r => r.built !== false && r.type !== 'corridor').sort((a, b) => a.id - b.id)){
+    const d = corridorDoor(set, o);
+    if(d) doors.push({room:o, side:d.side, at:d.at, len:d.len});
+  }
+  if(!doors.length && !join) return {ok:false, reason:'no_door', message:'Le couloir doit toucher un couloir ou une pièce, là où une porte est possible.'};
+  return {ok:true, doors, join};
+}
+
+// Carré de largeur w autour de la case (x, y) : décalage (ox, oy) entre −(w − 1) et 0
+function traceFree(x, y, w, ox, oy){
+  for(let j = 0; j < w; j++) for(let i = 0; i < w; i++){
+    const cx = x + ox + i, cy = y + oy + j;
+    if(cx < 0 || cy < 0 || cx >= cpGrid.cols || cy >= cpGrid.rows || cellTaken(cx, cy)) return false;
+  }
+  return true;
+}
+function traceOffset(x, y, w, prev){                     // garde le décalage précédent s'il reste libre, sinon le plus centré libre
+  if(prev && prev.ox >= -(w - 1) && prev.oy >= -(w - 1) && traceFree(x, y, w, prev.ox, prev.oy)) return {ox:prev.ox, oy:prev.oy};
+  const c = -((w - 1) >> 1), opts = [];
+  for(let oy = -(w - 1); oy <= 0; oy++) for(let ox = -(w - 1); ox <= 0; ox++) opts.push({ox, oy, d:Math.abs(ox - c) + Math.abs(oy - c)});
+  opts.sort((a, b) => a.d - b.d);
+  return opts.find(o => traceFree(x, y, w, o.ox, o.oy)) || {ox:c, oy:c};
+}
+function traceCells(t = trace){
+  const m = new Map();
+  for(const p of t.path) for(let j = 0; j < t.w; j++) for(let i = 0; i < t.w; i++){
+    const x = p.x + p.ox + i, y = p.y + p.oy + j; m.set(x + ',' + y, [x, y]);
+  }
+  return [...m.values()];
+}
+function traceRefit(){ let prev = null; for(const p of trace.path){ Object.assign(p, traceOffset(p.x, p.y, trace.w, prev)); prev = p; } }
+let traceNote = '';
+function tracePush(x, y){
+  const o = traceOffset(x, y, trace.w, trace.path[trace.path.length - 1]);
+  trace.path.push({x, y, ...o});
+  if(traceCells().length > corLim().max_cells){ trace.path.pop(); traceNote = `Un couloir fait au plus ${corLim().max_cells} cases.`; return false; }
+  traceNote = '';
+  return true;
+}
+// Prolonge le tracé jusqu'à la case (cx, cy), une case à la fois (horizontal d'abord) ; retour sur la case précédente = effacer
+function traceTo(cx, cy){
+  for(let guard = 0; guard < 80; guard++){
+    const last = trace.path[trace.path.length - 1];
+    if(!last || (last.x === cx && last.y === cy)) break;
+    const prev = trace.path[trace.path.length - 2];
+    let nx = last.x, ny = last.y;
+    if(cx !== last.x) nx += Math.sign(cx - last.x); else ny += Math.sign(cy - last.y);
+    if(prev && prev.x === nx && prev.y === ny){ trace.path.pop(); continue; }
+    if(trace.path.some(p => p.x === nx && p.y === ny)) break;
+    if(nx < 0 || ny < 0 || nx >= cpGrid.cols || ny >= cpGrid.rows || cellTaken(nx, ny)) break;
+    if(!tracePush(nx, ny)) break;
+  }
+  renderTraceBar(); cpDrawOverlay();
+}
+function planCell(clientX, clientY){
+  const b = cpStage.getBoundingClientRect();
+  const x = Math.floor((clientX - b.left) / (b.width / cpGrid.cols)), y = Math.floor((clientY - b.top) / (b.height / cpGrid.rows));
+  return x < 0 || y < 0 || x >= cpGrid.cols || y >= cpGrid.rows ? null : {x, y};
+}
+// Doigt posé (gestes du plan) : vrai si ce doigt trace (case en surbrillance pour commencer, ou bout du tracé)
+function traceStart(clientX, clientY){
+  const c = planCell(clientX, clientY);
+  if(!c || !trace) return false;
+  const last = trace.path[trace.path.length - 1];
+  if(!last){
+    if(!cineSpots().has(c.x + ',' + c.y)) return false;
+    if(cine.st.build){ cineTip('Une construction est déjà en cours.'); return true; }
+    buzz(6); tracePush(c.x, c.y); renderTraceBar(); cpDrawOverlay(); return true;
+  }
+  if(last.x === c.x && last.y === c.y) return true;
+  if(Math.abs(last.x - c.x) + Math.abs(last.y - c.y) === 1 && !cellTaken(c.x, c.y)){ traceTo(c.x, c.y); return true; }
+  return false;
+}
+function traceMove(clientX, clientY){ const c = planCell(clientX, clientY); if(c && trace) traceTo(c.x, c.y); }
+
+function startTrace(cell){
+  if(ghost) cancelGhost();
+  if(arc) closeArcade();
+  closeBuildMenu(); openCineSheet(false);
+  cineBuildMode = false;
+  trace = {w:traceW, floor:traceFloor, path:[]};
+  traceNote = '';
+  if(cell && cineSpots().has(cell.x + ',' + cell.y)) tracePush(cell.x, cell.y);
+  $('#view-cinema').classList.add('ghosting');
+  $('#cineBuild').setAttribute('aria-pressed', 'true');
+  renderTraceBar(); cpDrawOverlay();
+}
+function cancelTrace(){
+  if(!trace) return;
+  trace = null;
+  $('#cineTraceBar').hidden = true;
+  $('#view-cinema').classList.remove('ghosting');
+  $('#cineBuild').setAttribute('aria-pressed', 'false');
+  cpDrawOverlay();
+}
+function renderTraceBar(){
+  if(!trace) return;
+  const cells = traceCells(), n = cells.length, lim = corLim(), cost = n * lim.cost;
+  const sec = n ? Math.max(lim.min_seconds, n * lim.seconds) : 0, chk = n ? corridorCheck(cells) : null;
+  $('#cineTraceBar').hidden = false;
+  $('#cineTraceBar').querySelectorAll('[data-tw]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tw === trace.w)));
+  $('#cineTraceBar').querySelectorAll('[data-tf]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tf === trace.floor)));
+  $('#trName').textContent = `Couloir · ${FLOOR_NAME[trace.floor]} · ${n} case${n > 1 ? 's' : ''}` + (n ? ` · ⏱ ${fmtSec(sec)}` : '');
+  const miss = cost - ticketsTotal;
+  const msg = !n ? 'Touche une case en surbrillance, puis glisse le doigt pour tracer.'
+            : traceNote || (!chk.ok ? chk.message : miss > 0 ? `Il te manque ${miss.toLocaleString('fr-FR')} billets.`
+            : 'Glisse depuis le bout du tracé pour continuer, ou construis.');
+  $('#trMsg').textContent = msg;
+  $('#trMsg').classList.toggle('bad', !!n && (!!traceNote || !chk.ok || miss > 0));
+  $('#trUndo').disabled = !n;
+  const go = $('#trGo');
+  go.innerHTML = `Construire<small>${cost.toLocaleString('fr-FR')}${TICKET_ICO}</small>`;
+  go.classList.toggle('no', !n || !chk.ok || miss > 0);
+}
+// Calque de l'aperçu : cases du tracé (vert / rouge), portes dorées dans les pièces touchées, bout du tracé
+function drawTraceOverlay(g){
+  const T = CPX.T, cells = traceCells();
+  if(!cells.length) return;
+  const chk = corridorCheck(cells), ok = chk.ok, set = new Set(cells.map(c => c.join(',')));
+  for(const [x, y] of cells){
+    g.fillStyle = ok ? 'rgba(70,217,138,.45)' : 'rgba(255,80,90,.45)'; g.fillRect(x * T, y * T, T, T);
+    g.fillStyle = ok ? '#bdf7d4' : '#ffb3b8';
+    if(!set.has(x + ',' + (y - 1))) g.fillRect(x * T, y * T, T, 2);
+    if(!set.has(x + ',' + (y + 1))) g.fillRect(x * T, y * T + T - 2, T, 2);
+    if(!set.has((x - 1) + ',' + y)) g.fillRect(x * T, y * T, 2, T);
+    if(!set.has((x + 1) + ',' + y)) g.fillRect(x * T + T - 2, y * T, 2, T);
+  }
+  if(ok) for(const d of chk.doors){
+    const o = d.room; g.fillStyle = '#f6c453';
+    if(d.side === 'n') g.fillRect((o.x + d.at) * T, o.y * T - 2, d.len * T, 5);
+    if(d.side === 's') g.fillRect((o.x + d.at) * T, (o.y + o.h) * T - 3, d.len * T, 5);
+    if(d.side === 'w') g.fillRect(o.x * T - 2, (o.y + d.at) * T, 5, d.len * T);
+    if(d.side === 'e') g.fillRect((o.x + o.w) * T - 3, (o.y + d.at) * T, 5, d.len * T);
+  }
+  const last = trace.path[trace.path.length - 1];
+  g.fillStyle = '#ffffff'; g.fillRect(last.x * T + 6, last.y * T + 6, 4, 4);
+}
+$('#cineTraceBar').addEventListener('click', e => {
+  if(!trace) return;
+  const w = e.target.closest('[data-tw]'), f = e.target.closest('[data-tf]');
+  if(w){ buzz(5); trace.w = traceW = +w.dataset.tw; traceRefit(); while(trace.path.length && traceCells().length > corLim().max_cells) trace.path.pop(); }
+  else if(f){ buzz(5); trace.floor = traceFloor = f.dataset.tf; }
+  else return;
+  traceNote = ''; renderTraceBar(); cpDrawOverlay();
+});
+$('#trUndo').addEventListener('click', () => { if(trace && trace.path.length){ buzz(5); trace.path.pop(); traceNote = ''; renderTraceBar(); cpDrawOverlay(); } });
+$('#trCancel').addEventListener('click', () => { buzz(6); cancelTrace(); });
+$('#trGo').addEventListener('click', async () => {
+  if(!trace || cineBusy) return;
+  const cells = traceCells(), n = cells.length, cost = n * corLim().cost, chk = n ? corridorCheck(cells) : null;
+  if(!n || !chk.ok || cost > ticketsTotal){
+    showCineErr(!n ? 'Trace d\'abord le couloir.' : !chk.ok ? chk.message : `Il te manque ${(cost - ticketsTotal).toLocaleString('fr-FR')} billets.`);
+    const bar = $('#cineTraceBar'); bar.classList.remove('nudge'); void bar.offsetWidth; bar.classList.add('nudge'); buzz(12);
+    return;
+  }
+  const res = await cineCall('cine_build_corridor', {p_cells:cells, p_floor:trace.floor});
+  if(res && res.ok) cancelTrace();
+  else if(trace){ renderTraceBar(); cpDrawOverlay(); }
+});
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && trace && currentView === 'cinema') cancelTrace(); });
 
 /* ---------- Rôles des pièces (J5) ----------
    Toucher une salle de projection → choix du film (modale du Top Films). Toucher une arcade → mode Arcade : acheter une

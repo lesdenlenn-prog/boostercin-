@@ -334,6 +334,38 @@ Objectif : comptes Supabase, tirage et économie côté serveur, client en lectu
        mi-course (affiche, pop-corn, comptoir) ; contrôles : cases vides intactes (plan + objets), chaque pièce redessinée
        seule = mêmes pixels (plan + objets), objet animé : sol inchangé, sprite à fond transparent, objet remis à
        l'identique.
+   - **K4** (à tester) : couloirs tracés au doigt. « Couloir » revient dans le menu Construire (prix « 5 🎟/case ») →
+     `startTrace(case touchée)` ; 🔨, ✕ ou Échap annulent. `trace` = {w, floor, path:[{x, y, ox, oy}]} ; largeur et sol
+     gardés pour le tracé suivant (`traceW`, `traceFloor`, mémoire de la session seulement).
+     - Gestes : un doigt posé sur une case en surbrillance (tracé vide) ou sur le bout du tracé (ou une case voisine) trace
+       (`traceStart` / `traceMove` dans les gestes du plan, `traceId`) ; ailleurs, il déplace le plan ; deux doigts zooment
+       (le tracé s'arrête). `traceTo` avance case par case (horizontal d'abord), revenir sur l'avant-dernière case efface la
+       dernière, une case déjà dans le tracé ou occupée arrête ; au-delà de `max_cells`, la case est refusée (message).
+     - Largeur : chaque case du tracé porte un carré w × w (décalage ox, oy ∈ [−(w − 1), 0]) ; `traceOffset` garde le
+       décalage précédent s'il est libre, sinon le plus centré libre (le couloir ne mord pas sur le bâtiment) ;
+       `traceRefit` quand la largeur change. Cases envoyées = union des carrés (`traceCells`).
+     - Aperçu : `corridorCheck(cells)` = copie de `cine_build_corridor` (mêmes contrôles, même ordre, mêmes messages ;
+       billets montrés à part) et `corridorDoor` = copie de `_cine_corridor_door` ; cases vertes / rouges, portes dorées
+       dans les pièces touchées, bout du tracé en blanc. Barre `#cineTraceBar` : nom, sol, nombre de cases, durée, message,
+       largeur 1 / 2 / 3, 4 sols (pastilles), ✕, ↶ (dernière case), « Construire » + prix → `cine_build_corridor`.
+     - Vérifié : `cinema_rules.mjs` compare aussi 400 couloirs aléatoires (marches de 1 à 3 cases de large, angles,
+       départs collés au bâtiment ou isolés) : 0 écart, portes identiques sur 143 couloirs valides ; gestes simulés
+       (menu → tracé en L avec 3 portes, retour en arrière, déplacement du plan hors du tracé, largeur 2, marbre, ↶,
+       envoi des bonnes cases) ; captures d'un tracé de 3 cases valide et d'un tracé isolé refusé.
+     - **Bug corrigé** (`20261130120000_cinema_corridor_fix.sql`, appliqué le 30/11/2026) : la construction d'un couloir
+       échouait toujours depuis le jeu (HTTP 400 « DELETE requires a WHERE clause »). Supabase charge **pg_safeupdate**
+       pour les requêtes de l'API (PostgREST) : tout DELETE / UPDATE sans WHERE est refusé. `cine_build_corridor` vidait
+       sa table temporaire par `delete from pg_temp.cine_trace;` → `where true`. Les tests SQL ne le voyaient pas : en
+       connexion directe, l'extension n'est pas chargée (et ne peut pas l'être : « access to library "safeupdate" is not
+       allowed »). **Règle : toujours une clause WHERE sur DELETE / UPDATE dans les fonctions** ; le test 00 de
+       `cinema_corridors.mjs` vérifie le texte de toutes les fonctions du Cinéma.
+     - Test de bout en bout `node supabase/tests/cinema_e2e.mjs .env` : joueur de test créé par l'API admin, connecté,
+       toutes les actions du Cinéma par l'API comme le jeu (couloir droit parquet, en angle moquette, 2 de large carrelage,
+       en angle 3 de large marbre, salle + film, arcade, gemmes, machine achetée et déplacée, guichet, caisse, refus en
+       français) ; joueur toujours supprimé à la fin. À lancer après toute migration du Cinéma.
+     - Message de refus : `#cineErr` sorti du bloc de la caisse (qui est masqué pendant le tracé, l'aperçu et le mode
+       Arcade) → visible dans tous les modes, au-dessus des barres ; `frErr` : une erreur technique en anglais devient
+       « L'action n'a pas pu se faire (erreur du serveur)… » (détail dans la console), les refus du serveur restent tels quels.
 
 ### Décisions
 - Collections localStorage existantes : on repart de zéro, pas d'import.

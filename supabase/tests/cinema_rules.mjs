@@ -66,5 +66,41 @@ try {
     same ? ok++ : ko++;
     if (!same && ko <= 5) console.log('ÉCART', o.type, o.size, x, y, rot, 'client', JSON.stringify(cl), 'serveur', j.ok ? JSON.stringify(j.state.rooms.find(r => r.id === j.room_id).doors) : j.reason);
   }
+  // --- couloirs libres : corridorCheck (client) contre cine_build_corridor (serveur), sur des marches aléatoires
+  const cor = part('// Porte entre un couloir (ensemble de cases', '// Carré de largeur w');
+  const cclient = new Function(`let cpRooms = [], cpGrid; ${occ.replace('cpBuildOcc();', '')}\nconst cellTaken = (x, y) => cpOcc.has(x + ',' + y);\n${cor}
+    return (rooms, grid, cells, lim) => { cpRooms = rooms; cpGrid = grid; cpBuildOcc(); return corridorCheck(cells, lim); };`)();
+  const lim = st.corridor;
+  let cok = 0, cvalid = 0;
+  for (let i = 0; i < Math.round(N / 2); i++) {
+    const w = 1 + Math.floor(rnd() * 3), steps = 1 + Math.floor(rnd() * (i % 5 ? 14 : 30));
+    // départ : une case libre collée au bâtiment (5 fois sur 6) ou n'importe où ; marche qui préfère les cases libres
+    const taken = new Set(); for (const r of rooms) { if (r.cells) r.cells.forEach(([a, b]) => taken.add(a + ',' + b)); else for (let b = r.y; b < r.y + r.h; b++) for (let a = r.x; a < r.x + r.w; a++) taken.add(a + ',' + b); }
+    const spots = []; for (const k of taken) { const [a, b] = k.split(',').map(Number); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!taken.has((a + dx) + ',' + (b + dy))) spots.push([a + dx, b + dy]); }
+    let [x, y] = i % 6 ? spots[Math.floor(rnd() * spots.length)] : [Math.floor(rnd() * 38), Math.floor(rnd() * 38)];
+    const free = (px, py) => { for (let b = 0; b < w; b++) for (let a = 0; a < w; a++) if (taken.has((px + a) + ',' + (py + b))) return false; return true; };
+    const m = new Map(), add = (px, py) => { for (let b = 0; b < w; b++) for (let a = 0; a < w; a++) m.set((px + a) + ',' + (py + b), [px + a, py + b]); };
+    if (i % 3 && !free(x, y)) for (const [ox, oy] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2], [-2, -2], [-1, -2], [-2, -1]]) if (free(x + ox, y + oy)) { x += ox; y += oy; break; }
+    add(x, y);
+    for (let s = 0; s < steps; s++) {
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].sort(() => rnd() - .5), d = (i % 3 ? dirs.find(([dx, dy]) => free(x + dx, y + dy)) : null) || dirs[0];
+      x += d[0]; y += d[1]; add(x, y);
+    }
+    const cells = [...m.values()];
+    const cl = cclient(rooms, { cols: +st.grid.cols, rows: +st.grid.rows }, cells, lim);
+    await c.query('savepoint u');
+    const j = await as('cine_build_corridor', [JSON.stringify(cells), 'parquet']);
+    let same = !j.error && cl.ok === j.ok && (j.ok || cl.reason === j.reason || (j.reason === 'insufficient_tickets'));
+    if (same && j.ok) {
+      cvalid++;
+      const sdoors = j.state.rooms.flatMap(r => (r.doors || []).filter(d => d.to === j.room_id && d.at !== undefined).map(d => r.id + d.side + d.at + ':' + d.len)).sort().join(' ');
+      const cdoors = cl.doors.map(d => d.room.id + d.side + d.at + ':' + d.len).sort().join(' ');
+      same = sdoors === cdoors;
+      if (!same && ko <= 5) console.log('ÉCART portes', cells.length, 'client', cdoors, 'serveur', sdoors);
+    } else if (!same && ko <= 5) console.log('ÉCART couloir', cells.length, 'cases, client', cl.reason || 'ok', 'serveur', j.reason || (j.ok ? 'ok' : j.error));
+    await c.query('rollback to savepoint u');
+    same ? (ok++, cok++) : ko++;
+  }
+  console.log(`couloirs : ${cok} identiques (dont ${cvalid} valides, portes comparées)`);
 } catch (e) { ko++; console.log('ERREUR :', String(e.message).split(env.SUPABASE_DB_URL).join('[DB_URL]')); }
 finally { await c.query('rollback').catch(() => {}); await c.end(); console.log(`${ok} identiques (dont ${valid} places valides, porte comparée), ${ko} écarts — transaction annulée.`); }

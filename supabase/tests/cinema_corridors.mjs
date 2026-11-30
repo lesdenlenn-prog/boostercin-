@@ -32,8 +32,17 @@ try {
     await sql(fs.readFileSync(process.argv[3], 'utf8'));
     const after = (await sql(`select p.username, p.tickets from public.profiles p order by p.username`)).rows;
     before.forEach((b, i) => console.log(`remboursement : ${b.username} (${b.pieces} pièces) ${b.tickets} → ${after[i].tickets} billets (+${after[i].tickets - b.tickets})`));
-    check('0. cinémas existants remis à zéro', (await sql(`select count(*)::int n from public.cine_states`)).rows[0].n === 0);
+    if (process.argv[3].includes('20261127120000'))       // la migration K1 remet les cinémas à la base
+      check('0. cinémas existants remis à zéro', (await sql(`select count(*)::int n from public.cine_states`)).rows[0].n === 0);
   }
+  // 00. PostgREST charge pg_safeupdate : tout DELETE / UPDATE sans WHERE échoue depuis le jeu (et pas ici, en connexion
+  //     directe). On vérifie donc le texte de toutes les fonctions du Cinéma.
+  const fns = (await sql(`select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                           where n.nspname = 'public' and (p.proname like 'cine\\_%' or p.proname like '\\_cine\\_%')`)).rows;
+  const bad = [];
+  for (const f of fns) for (const stmt of f.prosrc.replace(/--[^\n]*/g, '').split(';'))
+    if (/^\s*(delete\s+from|update)\s/i.test(stmt) && !/\bwhere\b/i.test(stmt)) bad.push(f.proname + ' : ' + stmt.trim().split('\n')[0]);
+  check(`00. aucun DELETE / UPDATE sans WHERE dans les ${fns.length} fonctions du Cinéma (pg_safeupdate)`, !bad.length, bad.join(' | '));
   await sql(`insert into auth.users (id, aud, role, email, instance_id, created_at, updated_at)
              values ($1, 'authenticated', 'authenticated', $2, '00000000-0000-0000-0000-000000000000', now(), now())`, [UID, 'k1-' + UID.slice(-6) + '@example.invalid']);
   await sql('update public.profiles set is_admin = true, gems = 50 where id = $1', [UID]);
