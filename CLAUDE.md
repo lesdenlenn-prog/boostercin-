@@ -267,7 +267,9 @@ Objectif : comptes Supabase, tirage et économie côté serveur, client en lectu
        guichet, caisse ; calcul avec l'équilibrage d'avant) ; gemmes non remboursées.
      - Tailles : salles 8×10 / 10×12 / 12×16 à 5 billets/case (mêmes prix qu'avant : 400 / 600 / 960 × 1,5^n) ; arcades
        7×7 / 8×8 / 9×9 à 9 billets/case, `max_machines` 6 / 12 / 20 (colonne de `cine_room_types`). Les lignes 'corridor'
-       restent dans les offres pour le client en ligne jusqu'à la fusion (le nouveau client les ignore ; à supprimer ensuite).
+       sont restées dans les offres pour l'ancien client jusqu'à la fusion. Retirées le 30/11/2026
+       par `20261130130000_cinema_drop_rect_corridors.sql` (appliquée), qui supprime ces 3 lignes
+       et limite `cine_room_types.type` à projection / arcade / toilets / snacks (tests 1d, 1e de `cinema_corridors.mjs`).
      - `cine_cells` (user_id, x, y, room_id ; clé primaire = une case ne peut être occupée qu'une fois) : toutes les pièces,
        base comprise (`_cine_fill`). Chevauchement et voisinage calculés case par case.
      - Couloirs libres : `cine_build_corridor(cells [[x,y],…], floor)` ; 1 à `corridor_max_cells` (40) cases d'un seul tenant,

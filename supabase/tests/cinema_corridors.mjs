@@ -56,8 +56,10 @@ try {
     && st.offers.filter(o => o.type === 'projection').every(o => o.cost === 0), J(st.offers.filter(o => o.type === 'projection')));
   check('1c. arcades 7×7 / 8×8 / 9×9, 6 / 12 / 20 machines', off('arcade', 'S').w === 7 && off('arcade', 'M').max_machines === 12 && off('arcade', 'L').h === 9,
     J(st.offers.filter(o => o.type === 'arcade')));
-  check('1d. réglages des couloirs (les couloirs rectangulaires restent offerts au client en ligne)', st.offers.some(o => o.type === 'corridor')
+  check('1d. réglages des couloirs ; plus d\'offre de couloir rectangulaire', !st.offers.some(o => o.type === 'corridor')
     && st.corridor.cost == 5 && st.corridor.max_cells == 40 && st.corridor.max_width == 3 && st.corridor.floors.length === 4, J(st.corridor));
+  const rect = await as('cine_build_room', ['corridor', 'S', 22, 27, false]);
+  check('1e. couloir rectangulaire refusé (« Pièce inconnue »)', /Pièce inconnue/.test(rect.error || ''), J(rect).slice(0, 120));
   const hall = ofType(st, 'hall')[0], box = ofType(st, 'box_office')[0];
 
   // 2. salle de projection offerte, au nord du couloir d'accueil (porte de 3 dans le mur du fond du hall)
